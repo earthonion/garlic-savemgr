@@ -392,3 +392,23 @@ test('decrypted folder import passes SFO geometry into PFS creation', async ({ p
   expect(uploads).toEqual(['sce_sys/param.sfo', 'sce_sys/keystone', 'ue4savegame.dpx.sav']);
   await expect(page.locator('#log')).toContainText('Import complete: PPSA25642/AchievementsSaveData (new)');
 });
+
+for (const usb of [true, false]) {
+  test(`Delete All Saves on a ${usb ? 'USB' : 'console'} title only targets ${usb ? 'USB' : 'console'} saves`, async ({ page }) => {
+    const requests = [];
+    await openApp(page, {
+      '/api/delete_title': (route, url) => {
+        requests.push(url.search);
+        return json(route, { ok: true, deleted: 1 });
+      },
+    });
+    await page.evaluate(isUsb => {
+      showTitleMenu({ preventDefault() {}, clientX: 10, clientY: 10 }, 'PPSA25642', isUsb);
+    }, usb);
+    await page.locator('#ctxmenu .ctx-del').click();
+    await expect(page.locator('#confirmModal')).toContainText(usb ? 'from the USB drive' : 'from the console');
+    await page.locator('#cmYes').click();
+    await expect(page.locator('#log')).toContainText('Deleted 1 ' + (usb ? 'USB' : 'console') + ' save(s) for PPSA25642');
+    expect(requests).toEqual([usb ? '?id=PPSA25642&usb=1' : '?id=PPSA25642']);
+  });
+}

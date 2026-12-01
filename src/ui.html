@@ -3465,7 +3465,7 @@ function showTitleMenu(e, titleId, isUsb) {
     items += '<div onclick="showExportModal(\'' + tid + '\',true)">' + t('toolbar.export_decrypted', 'Export All Decrypted') + '</div>';
     items += '<div onclick="cloudBackupTitle(\'' + tid + '\')">' + t('toolbar.cloud_all', 'Cloud Backup All') + '</div>';
   }
-  items += '<div class="ctx-del" onclick="deleteTitle(\'' + tid + '\')">' + t('toolbar.delete_all', 'Delete All Saves') + '</div>';
+  items += '<div class="ctx-del" onclick="deleteTitle(\'' + tid + '\',' + !!isUsb + ')">' + t('toolbar.delete_all', 'Delete All Saves') + '</div>';
   m.innerHTML = items;
   m.style.left = e.clientX + 'px';
   m.style.top = e.clientY + 'px';
@@ -3601,16 +3601,20 @@ async function dumpAllUsb(usbNum) {
   load();
 }
 
-async function deleteTitle(titleId) {
+async function deleteTitle(titleId, isUsb) {
   closeCtxMenu();
-  const ok = await showConfirmModal(t('confirm.delete_title', 'Delete all saves for {title}? This cannot be undone.', {title: esc(titleId)}));
+  const msg = isUsb
+    ? t('confirm.delete_title_usb', 'Delete all saves for {title} from the USB drive? Saves on the console are not affected. This cannot be undone.', {title: esc(titleId)})
+    : t('confirm.delete_title_system', 'Delete all saves for {title} from the console? Saves on USB are not affected. This cannot be undone.', {title: esc(titleId)});
+  const ok = await showConfirmModal(msg);
   if (!ok) return;
-  log('Deleting all saves for ' + titleId + '...');
+  const where = isUsb ? 'USB' : 'console';
+  log('Deleting all ' + where + ' saves for ' + titleId + '...');
   try {
-    const r = await fetch('/api/delete_title?id=' + encodeURIComponent(titleId));
+    const r = await fetch('/api/delete_title?id=' + encodeURIComponent(titleId) + (isUsb ? '&usb=1' : ''));
     const d = await r.json();
     if (d.error) { log('Delete failed: ' + d.error, 'err'); return; }
-    log('Deleted ' + d.deleted + ' save(s) for ' + titleId, 'ok');
+    log('Deleted ' + d.deleted + ' ' + where + ' save(s) for ' + titleId + (d.failed ? ', ' + d.failed + ' failed' : ''), d.failed ? 'err' : 'ok');
     si = -1; mt = null; cf = [];
     load();
   } catch(e) {
