@@ -109,6 +109,12 @@ static int legacy_creation_record(const char *path, const chives_geometry_t *exp
     g_legacy_creation.active = 1;
     return 0;
 }
+int chives_creation_record_created(const char *path) {
+    chives_geometry_t actual;
+    if (chives_read_image(path, &actual) < 0 || !actual.has_fs_ext || actual.fs_ext != 0)
+        return -EINVAL;
+    return legacy_creation_record(path, &actual);
+}
 static int legacy_creation_matches(const char *path, const chives_geometry_t *actual) {
     struct stat st;
     uint8_t key[CMP_PFS_SEALED_KEY_BYTES];

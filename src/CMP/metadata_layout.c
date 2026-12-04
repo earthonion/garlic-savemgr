@@ -26,9 +26,7 @@ int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
            geometry->version == 2 &&
            (geometry->block_size_bytes == 32768 || geometry->block_size_bytes == 65536) &&
            geometry->has_fs_ext == 1 && geometry->fs_ext == 0 &&
-           geometry->backup_header_count == 1 && geometry->mode_raw == 0x000d &&
-           geometry->original_image_size_bytes ==
-               geometry->block_count * (uint64_t)geometry->block_size_bytes;
+           geometry->backup_header_count == 1 && geometry->mode_raw == 0x000d;
 }
 
 int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
