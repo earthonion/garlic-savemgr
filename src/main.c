@@ -6768,7 +6768,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");
@@ -6845,7 +6845,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");
@@ -6981,7 +6981,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");
@@ -7404,7 +7404,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen > (size_t)2 * 1024 * 1024 * 1024) {
+         if (clen > (size_t)11 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"File too large\"}"); return;
          }
 
@@ -7503,7 +7503,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid content length\"}");
              return;
          }
@@ -7970,7 +7970,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");

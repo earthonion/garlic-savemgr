@@ -810,7 +810,7 @@ function upload(url, file, onProgress, respType) {
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     if (job) xhr.setRequestHeader('X-Garlic-Transfer', job.id);
     if (respType) xhr.responseType = respType;
-    xhr.timeout = job ? 0 : 300000;
+    xhr.timeout = job ? 0 : 3600000;
     if (job) job.xhrs.add(xhr);
     const done = () => { if (job) job.xhrs.delete(xhr); };
     xhr.upload.onprogress = e => {
