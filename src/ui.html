@@ -2623,15 +2623,8 @@ async function encDropOne(files, folderName, aidv) {
   /* Step 1: create fresh PFS image and mount it */
   log('Creating ' + (isPS4 ? 'PS4' : 'PS5') + ' PFS image (' + fmtB(totalSize) + ' of files)...');
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.creating_pfs', 'Creating PFS image...') + '</div></div>';
-  if (native >= 0) {
-    const r = await fetch('/api/mount_copy?idx=' + native);
-    const d = await r.json();
-    if (d.error) throw new Error(d.error);
-    log('Rebuilding in a copy of the existing console save', 'ok');
-  } else {
-    await createPfsForFiles(totalSize, isPS4, prepared.metadata);
-    log('PFS image created and mounted', 'ok');
-  }
+  await createPfsForFiles(totalSize, isPS4, prepared.metadata);
+  log('PFS image created and mounted', 'ok');
 
   /* Step 2: upload each file */
   for (let i = 0; i < files.length; i++) {
