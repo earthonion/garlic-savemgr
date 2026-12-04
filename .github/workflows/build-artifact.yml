@@ -59,7 +59,8 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          TAG="${GITHUB_REF#refs/tags/}"
+          TAG=""
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then TAG="${GITHUB_REF#refs/tags/}"; fi
           TAG="${TAG:-${{ github.event.inputs.release_tag }}}"
           API="${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}"
           if [ "$GITHUB_SERVER_URL" = "https://github.com" ]; then
