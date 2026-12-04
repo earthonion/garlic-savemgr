@@ -21,18 +21,31 @@ static int garlic_metadata_blocks(const uint8_t *value, uint16_t format, uint32_
     return 0;
 }
 
-int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
-    return geometry && chives_geometry_valid(geometry) && !geometry->is_ps4 &&
-           geometry->version == 2 &&
-           (geometry->block_size_bytes == 32768 || geometry->block_size_bytes == 65536) &&
-           geometry->has_fs_ext == 1 && geometry->fs_ext == 0 &&
-           geometry->backup_header_count == 1 && geometry->mode_raw == 0x000d &&
-           geometry->original_image_size_bytes ==
-               geometry->block_count * (uint64_t)geometry->block_size_bytes;
+static int garlic_legacy_geometry_matches_ex(const chives_geometry_t *geometry, int created) {
+    if (!geometry || !chives_geometry_valid(geometry) || geometry->is_ps4 ||
+        geometry->version != 2 ||
+        (geometry->block_size_bytes != 32768 && geometry->block_size_bytes != 65536) ||
+        geometry->has_fs_ext != 1 || geometry->fs_ext != 0 ||
+        geometry->backup_header_count != 1 || geometry->mode_raw != 0x000d)
+        return 0;
+    /* Kernel-created images on some firmware report original_image_size_bytes
+     * that does not equal block_count * block_size; only enforce it for
+     * imported images. */
+    return created || geometry->original_image_size_bytes ==
+                         geometry->block_count * (uint64_t)geometry->block_size_bytes;
 }
 
-int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
-    if (!garlic_legacy_geometry_matches(geometry) || !sfo || size < CMP_SFO_HEADER_BYTES ||
+int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
+    return garlic_legacy_geometry_matches_ex(geometry, 0);
+}
+
+int garlic_legacy_geometry_matches_created(const chives_geometry_t *geometry) {
+    return garlic_legacy_geometry_matches_ex(geometry, 1);
+}
+
+static int garlic_legacy_sfo_matches_ex(const chives_geometry_t *geometry, const uint8_t *sfo,
+                                        size_t size, int created) {
+    if (!garlic_legacy_geometry_matches_ex(geometry, created) || !sfo || size < CMP_SFO_HEADER_BYTES ||
         size > CMP_PS5PARAM_MAX_SFO_BYTES || memcmp(sfo, "\0PSF", 4) ||
         chives_le32(sfo + 4) != 0x00000101u)
         return 0;
@@ -96,4 +109,12 @@ int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *
         seen |= field;
     }
     return seen == 15 && data_blocks == geometry->block_count && system_blocks == 0;
+}
+
+int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
+    return garlic_legacy_sfo_matches_ex(geometry, sfo, size, 0);
+}
+
+int garlic_legacy_sfo_matches_created(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
+    return garlic_legacy_sfo_matches_ex(geometry, sfo, size, 1);
 }

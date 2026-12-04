@@ -7710,6 +7710,19 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              http_json(sock,"{\"error\":\"Formatter geometry mismatch\"}"); return;
          }
          printf("[GarlicMgr] create_pfs: formatted OK (%s)\n", is_ps4 ? "PS4" : "PS5");
+         int create_profile_code = 99;
+         if (!is_ps4) {
+             create_profile_code = chives_creation_record_created(tmp);
+             printf("[GarlicMgr] create_pfs: creation profile code=%d\n", create_profile_code);
+             if (create_profile_code < 0) {
+                 unlink(tmp);
+                 char json[128];
+                 snprintf(json, sizeof json,
+                          "{\"error\":\"Creation profile rejected: %d\"}", create_profile_code);
+                 http_json(sock, json);
+                 return;
+             }
+         }
 
          snprintf(g_mount_point, sizeof(g_mount_point), "/data/mount_sd");
          mkdir(g_mount_point, 0777);
@@ -7736,7 +7749,21 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          g_mounted = 1;
          printf("[GarlicMgr] create_pfs: mounted at %s\n", g_mount_point);
 
-         http_json(sock, is_ps4 ? "{\"ok\":true}" : (native_allocation ? "{\"ok\":true,\"key_recovered\":true,\"native_allocation\":true}" : "{\"ok\":true,\"key_recovered\":true}"));
+         {
+             chives_geometry_t geo;
+             char json[256];
+             if (!is_ps4 && chives_read_image(tmp, &geo) == 0)
+                 snprintf(json, sizeof json,
+                          "{\"ok\":true,\"key_recovered\":true%s,\"blocks\":%llu,\"block_size\":%u,\"fs_ext\":%u,\"profile\":%d}",
+                          native_allocation ? ",\"native_allocation\":true" : "",
+                          (unsigned long long)geo.block_count,
+                          (unsigned)geo.block_size_bytes,
+                          (unsigned)(geo.has_fs_ext ? geo.fs_ext : 0),
+                          create_profile_code);
+             else
+                 snprintf(json, sizeof json, "{\"ok\":true}");
+             http_json(sock, json);
+         }
          return;
      }
 
