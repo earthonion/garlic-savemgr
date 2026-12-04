@@ -60,32 +60,37 @@ jobs:
               API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
           fi
 
-          # Re-use existing release for the tag if present, else create one.
-          REL_ID=$(curl -fsS -H "Authorization: token $TOKEN" \
-              "$API/releases/tags/$TAG" 2>/dev/null \
-              | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("id",""))' \
-              2>/dev/null || true)
-          if [ -z "${REL_ID:-}" ]; then
-              REL_ID=$(curl -fsS -X POST -H "Authorization: token $TOKEN" \
-                  -H "Content-Type: application/json" \
-                  -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"target_commitish\":\"$GITHUB_SHA\"}" \
-                  "$API/releases" \
-                  | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-          fi
-
-          # Overwrite the asset if it already exists, then upload.
-          curl -fsS -H "Authorization: token $TOKEN" "$API/releases/$REL_ID/assets" \
-              | python3 -c 'import json,sys; [print(a["id"]) for a in json.load(sys.stdin) if a["name"]=="garlic-savemgr.elf"]' \
-              | while read aid; do
-                  [ -n "$aid" ] && curl -fsS -X DELETE -H "Authorization: token $TOKEN" \
-                      "$API/releases/$REL_ID/assets/$aid"
-                done
           if [ "$GITHUB_SERVER_URL" = "https://github.com" ]; then
-              curl -fsS -X POST -H "Authorization: token $TOKEN" \
-                  -H "Content-Type: application/octet-stream" \
-                  --data-binary @garlic-savemgr.elf \
-                  "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/$REL_ID/assets?name=garlic-savemgr.elf"
+              export GH_TOKEN="$TOKEN"
+              if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                  gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+                      --title "$TAG" --target "$GITHUB_SHA" --notes ""
+              fi
+              gh release delete-asset "$TAG" garlic-savemgr.elf \
+                  --repo "$GITHUB_REPOSITORY" --yes || true
+              gh release upload "$TAG" garlic-savemgr.elf \
+                  --repo "$GITHUB_REPOSITORY" --clobber
           else
+              # Re-use existing release for the tag if present, else create one.
+              REL_ID=$(curl -fsS -H "Authorization: token $TOKEN" \
+                  "$API/releases/tags/$TAG" 2>/dev/null \
+                  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("id",""))' \
+                  2>/dev/null || true)
+              if [ -z "${REL_ID:-}" ]; then
+                  REL_ID=$(curl -fsS -X POST -H "Authorization: token $TOKEN" \
+                      -H "Content-Type: application/json" \
+                      -d "{\"tag_name\":\"$TAG\",\"name\":\"$TAG\",\"target_commitish\":\"$GITHUB_SHA\"}" \
+                      "$API/releases" \
+                      | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+              fi
+
+              # Overwrite the asset if it already exists, then upload.
+              curl -fsS -H "Authorization: token $TOKEN" "$API/releases/$REL_ID/assets" \
+                  | python3 -c 'import json,sys; [print(a["id"]) for a in json.load(sys.stdin) if a["name"]=="garlic-savemgr.elf"]' \
+                  | while read aid; do
+                      [ -n "$aid" ] && curl -fsS -X DELETE -H "Authorization: token $TOKEN" \
+                          "$API/releases/$REL_ID/assets/$aid"
+                    done
               curl -fsS -X POST -H "Authorization: token $TOKEN" \
                   -F "attachment=@garlic-savemgr.elf" \
                   "$API/releases/$REL_ID/assets?name=garlic-savemgr.elf"
