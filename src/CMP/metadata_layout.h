@@ -10,7 +10,11 @@
 #include "chives.h"
 
 int garlic_legacy_geometry_matches(const chives_geometry_t *geometry);
+/* For images created by this process; the kernel-reported original size is not
+ * reliable on some firmware, so the strict size equality is not required. */
+int garlic_legacy_geometry_matches_created(const chives_geometry_t *geometry);
 
 int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size);
+int garlic_legacy_sfo_matches_created(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size);
 
 #endif

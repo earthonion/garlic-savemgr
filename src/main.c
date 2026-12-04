@@ -7714,6 +7714,14 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          if (!is_ps4) {
              create_profile_code = chives_creation_record_created(tmp);
              printf("[GarlicMgr] create_pfs: creation profile code=%d\n", create_profile_code);
+             if (create_profile_code < 0) {
+                 unlink(tmp);
+                 char json[128];
+                 snprintf(json, sizeof json,
+                          "{\"error\":\"Creation profile rejected: %d\"}", create_profile_code);
+                 http_json(sock, json);
+                 return;
+             }
          }
 
          snprintf(g_mount_point, sizeof(g_mount_point), "/data/mount_sd");

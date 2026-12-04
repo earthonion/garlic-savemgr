@@ -91,12 +91,15 @@ static int legacy_protected_region_empty(const char *image) {
         ok = 0;
     return ok;
 }
-static int legacy_creation_record(const char *path, const chives_geometry_t *expected) {
+static int legacy_creation_record_ex(const char *path, const chives_geometry_t *expected,
+                                     int created) {
     chives_geometry_t actual;
     struct stat st;
     uint8_t key[CMP_PFS_SEALED_KEY_BYTES];
     if (!path || strlen(path) >= sizeof(g_legacy_creation.path) ||
-        chives_read_image(path, &actual) < 0 || !garlic_legacy_geometry_matches(&actual) ||
+        chives_read_image(path, &actual) < 0 ||
+        !(created ? garlic_legacy_geometry_matches_created(&actual)
+                  : garlic_legacy_geometry_matches(&actual)) ||
         !legacy_geometry_equal(expected, &actual) ||
         (actual.block_size_bytes == CMP_PFS_NATIVE_BLOCK_BYTES && !legacy_protected_region_empty(path)) ||
         legacy_image_identity(path, &st, key) < 0)
@@ -109,11 +112,14 @@ static int legacy_creation_record(const char *path, const chives_geometry_t *exp
     g_legacy_creation.active = 1;
     return 0;
 }
+static int legacy_creation_record(const char *path, const chives_geometry_t *expected) {
+    return legacy_creation_record_ex(path, expected, 0);
+}
 int chives_creation_record_created(const char *path) {
     chives_geometry_t actual;
     if (chives_read_image(path, &actual) < 0 || !actual.has_fs_ext || actual.fs_ext != 0)
         return -EINVAL;
-    return legacy_creation_record(path, &actual);
+    return legacy_creation_record_ex(path, &actual, 1);
 }
 static int legacy_creation_matches(const char *path, const chives_geometry_t *actual) {
     struct stat st;
@@ -236,7 +242,8 @@ int finalize_ps5_sfo(const char *image, const uint8_t *sfo, uint32_t size, int f
         ps5param_set_error("Physical-SFO creation identity changed; output withheld");
     } else if (actual.has_fs_ext && actual.fs_ext == 0) {
         if ((fresh && !legacy_creation_matches(image, &actual)) ||
-            !garlic_legacy_sfo_matches(&actual, sfo, size) ||
+            !(fresh ? garlic_legacy_sfo_matches_created(&actual, sfo, size)
+                    : garlic_legacy_sfo_matches(&actual, sfo, size)) ||
             (actual.block_size_bytes == CMP_PFS_NATIVE_BLOCK_BYTES && !legacy_protected_region_empty(image))) {
             ps5param_set_error(
                 "Zero fs_ext does not match the source-bound physical-SFO profile; output withheld");
