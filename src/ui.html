@@ -1386,17 +1386,17 @@ async function renderSettings() {
       + settingsInput('setTargetKeepLast', t('settings.keep_last', 'Keep last N backups per title (0 = keep all)'), String(targets.keep_last || 0), 'number', 'min="0" max="1000" step="1"')
       + '<div style="font-size:10px;color:var(--dm);margin:-4px 0 8px">' + t('settings.keep_last_help', 'Applies to Local and USB folders. After a successful backup, older ZIPs of the same title/save are deleted. FTP and Google Drive are not affected.') + '</div>'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setTargetFtp" type="checkbox" ' + (ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> FTP</label>'
+      + '<input id="setTargetFtp" type="checkbox" onchange="updateSettingsVisibility()" ' + (ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> FTP</label>'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setTargetDrive" type="checkbox" ' + (driveTarget.enabled || (!targets.google_drive && cfg.provider === 'google_drive') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.drive_browser', 'Google Drive browser upload') + '</label>'
-      + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.destinations_help', 'Manual and auto title backups write one encrypted/restorable ZIP to every enabled destination. Drive uploads are handled by the browser queue.') + '</div>'
+      + '<input id="setTargetDrive" type="checkbox" onchange="updateSettingsVisibility()" ' + (driveTarget.enabled || (!targets.google_drive && cfg.provider === 'google_drive') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.drive_target', 'Google Drive') + '</label>'
+      + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.destinations_help', 'Manual and auto title backups write one encrypted/restorable ZIP to every enabled destination, so FTP and Google Drive can be used together. In Browser Assisted mode Drive uploads go through the browser queue; in Direct mode the PS5 uploads them itself.') + '</div>'
       + '</div>'
       + '<div id="driveSettings" style="margin-top:14px">'
       + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">Google Drive</div>'
       + '<label style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">' + t('settings.mode', 'Mode') + '</label>'
       + '<select id="setDriveMode" onchange="updateSettingsVisibility()" style="width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:8px 10px;border-radius:8px">'
       + '<option value="browser"' + ((gd.mode || 'browser') === 'browser' ? ' selected' : '') + '>' + t('settings.browser_assisted', 'Browser Assisted') + '</option>'
-      + '<option value="direct"' + (gd.mode === 'direct' ? ' selected' : '') + '>' + t('settings.direct_ps5', 'Direct PS5 (requires TLS backend)') + '</option>'
+      + '<option value="direct"' + (gd.mode === 'direct' ? ' selected' : '') + '>' + t('settings.direct_ps5', 'Direct from PS5 (HTTPS)') + '</option>'
       + '</select>'
       + settingsInput('setDriveFolder', t('settings.folder_id', 'Folder ID (required)'), gd.folder_id || '')
       + '<label style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">' + t('settings.browser_auth', 'Browser Upload Auth') + '</label>'
@@ -1419,7 +1419,7 @@ async function renderSettings() {
       + '<input id="setDriveSaveSa" type="checkbox" style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.save_service_ps5', 'Also save service account to PS5 config') + '</label>'
       + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.service_account_help', 'Service accounts can upload only to Shared Drives or Workspace delegated drives. For normal My Drive folders, use OAuth2 above.') + '</div>'
       + '</div>'
-      + '<div id="directNote" style="font-size:11px;color:#c89b00;margin-top:8px">' + t('settings.direct_note', 'Direct PS5 Google Drive is configured here, but this payload build reports direct_drive_supported=false until a TLS backend is available.') + '</div>'
+      + '<div id="directNote" style="font-size:11px;color:#c89b00;margin-top:8px">' + t('settings.direct_note', 'The PS5 uploads every backup to Drive itself over HTTPS, for manual and auto backups, with no browser open. Direct mode uses the OAuth2 Client ID, Client Secret and Refresh Token; service accounts are not supported. Save settings before testing.') + '</div>'
       + '</div>'
       + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">'
       + '<button class="btn grn" onclick="saveCloudSettings()">' + t('settings.save_settings', 'Save Settings') + '</button>'
@@ -1444,11 +1444,14 @@ function updateSettingsVisibility() {
   const p = $('setProvider') ? $('setProvider').value : 'ftp';
   const m = $('setDriveMode') ? $('setDriveMode').value : 'browser';
   const a = $('setDriveAuth') ? $('setDriveAuth').value : 'service_account';
-  if ($('ftpSettings')) $('ftpSettings').style.display = p === 'ftp' ? 'block' : 'none';
-  if ($('driveSettings')) $('driveSettings').style.display = p === 'google_drive' ? 'block' : 'none';
-  if ($('driveOAuthRefreshSettings')) $('driveOAuthRefreshSettings').style.display = (p === 'google_drive' && a === 'oauth_refresh') ? 'block' : 'none';
-  if ($('driveSaSettings')) $('driveSaSettings').style.display = (p === 'google_drive' && a === 'service_account') ? 'block' : 'none';
-  if ($('directNote')) $('directNote').style.display = (p === 'google_drive' && m === 'direct') ? 'block' : 'none';
+  /* Every enabled destination shows its settings, so FTP and Drive can be configured together. */
+  const ftpOn = p === 'ftp' || ($('setTargetFtp') && $('setTargetFtp').checked);
+  const driveOn = p === 'google_drive' || ($('setTargetDrive') && $('setTargetDrive').checked);
+  if ($('ftpSettings')) $('ftpSettings').style.display = ftpOn ? 'block' : 'none';
+  if ($('driveSettings')) $('driveSettings').style.display = driveOn ? 'block' : 'none';
+  if ($('driveOAuthRefreshSettings')) $('driveOAuthRefreshSettings').style.display = (driveOn && a === 'oauth_refresh') ? 'block' : 'none';
+  if ($('driveSaSettings')) $('driveSaSettings').style.display = (driveOn && a === 'service_account') ? 'block' : 'none';
+  if ($('directNote')) $('directNote').style.display = (driveOn && m === 'direct') ? 'block' : 'none';
 }
 
 function normalizeDriveToken(token) {
@@ -1874,6 +1877,15 @@ async function driveAccessToken(cfg) {
 
 async function testDriveAccess() {
   try {
+    if ($('setDriveMode') && $('setDriveMode').value === 'direct') {
+      /* Direct mode: the PS5 itself refreshes the token and checks the saved folder over HTTPS. */
+      log(t('settings.direct_testing', 'Testing direct Drive access from the PS5...'));
+      const r = await fetch('/api/cloud/google/test');
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Direct Drive test failed');
+      log(d.message, 'ok');
+      return;
+    }
     const cfg = await loadCloudConfigForAction();
     const token = await driveAccessToken(cfg);
     const folderId = ($('setDriveFolder') ? $('setDriveFolder').value.trim() : ((cfg.google_drive || {}).folder_id || ''));

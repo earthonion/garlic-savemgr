@@ -46,6 +46,7 @@
  #include "CMP/transfer_control.h"
  #include "CMP/pfs_diagnostics.h"
  #include "CMP/instance_control.h"
+ #include "gdrive_direct.h"
 #ifndef GARLIC_VERSION
 #define GARLIC_VERSION "unversioned"
 #endif
@@ -620,6 +621,11 @@
      if (cfg->targets.drive_enabled || strcmp(cfg->provider, "google_drive") == 0) {
          if (strcmp(cfg->drive.mode, "direct") != 0)
              snprintf(cfg->drive.mode, sizeof(cfg->drive.mode), "browser");
+         if (cfg->targets.drive_enabled && strcmp(cfg->drive.mode, "direct") == 0 &&
+             strcmp(cfg->drive.auth_mode, "service_account") == 0) {
+             snprintf(err, err_sz, "Direct PS5 Google Drive uploads support OAuth2 refresh tokens only");
+             return -5;
+         }
      }
      if (!cfg->ftp.remote_path[0])
          snprintf(cfg->ftp.remote_path, sizeof(cfg->ftp.remote_path), "/");
@@ -884,6 +890,21 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
     pthread_mutex_unlock(&g_cloud_mtx);
 }
 
+typedef struct {
+    int base;
+    int span;
+    const char *name;
+} cloud_drive_progress_t;
+
+static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
+    cloud_drive_progress_t *dp = user;
+    int pct = total ? (int)(sent * 100 / total) : 100;
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Uploading to Google Drive (%d%%)", pct);
+    cloud_set_step(dp->base + (dp->span * pct / 100), msg, dp->name);
+    return garlic_lifecycle_stopping() ? 1 : 0;
+}
+
  static void cloud_set_done(int ok, const char *message, const char *remote) {
      pthread_mutex_lock(&g_cloud_mtx);
      g_cloud_state.running = 0;
@@ -1015,6 +1036,10 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
      }
      if (flags >= 0) fcntl(fd, F_SETFL, flags);
      return fd;
+ }
+
+ int gdrive_host_tcp_connect(const char *host, int port, char *err, size_t err_sz) {
+     return tcp_connect_host(host, port, err, err_sz);
  }
 
  static int ftp_read_line(int fd, char *line, size_t line_sz) {
@@ -3828,6 +3853,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      char err[256] = {0};
      if (!cloud_title_is_watched(cfg, title_id)) return 0;
      if (cfg->targets.local.enabled || cfg->targets.usb.enabled || cfg->targets.ftp_enabled ||
+         (cfg->targets.drive_enabled && strcmp(cfg->drive.mode, "direct") == 0) ||
          (cfg->targets.drive_enabled && cfg->auto_backup.queue_for_browser_drive &&
           strcmp(cfg->drive.mode, "browser") == 0)) {
          cloud_job_args_t *job = calloc(1, sizeof(*job));
@@ -4084,11 +4110,13 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
         int drive_queue_enabled = job->auto_job && cfg.targets.drive_enabled &&
                                   cfg.auto_backup.queue_for_browser_drive &&
                                   job->is_title && strcmp(cfg.drive.mode, "browser") == 0;
+        int drive_direct_enabled = cfg.targets.drive_enabled && strcmp(cfg.drive.mode, "direct") == 0;
 
         if (cfg.targets.local.enabled) target_total++;
         if (cfg.targets.usb.enabled) target_total++;
         if (cfg.targets.ftp_enabled) target_total++;
         if (drive_queue_enabled) target_total++;
+        if (drive_direct_enabled) target_total++;
         final_target_count = target_total;
 
         if (target_total <= 0) {
@@ -4184,6 +4212,37 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                          err[0] ? "; " : "", target_err);
             }
             snprintf(step_msg, sizeof(step_msg), "Drive queue %s (%d/%d)",
+                     ok ? "done" : "failed", target_done, target_total);
+            cloud_set_step(35 + (target_done * 60 / target_total), step_msg, remote_name);
+            notify("Garlic SaveMgr: %s", step_msg);
+        }
+
+        if (stage_path[0] && drive_direct_enabled) {
+            target_err[0] = 0;
+            target_done++;
+            gdrive_direct_creds_t creds = {
+                .client_id = cfg.drive.client_id,
+                .client_secret = cfg.drive.client_secret,
+                .refresh_token = cfg.drive.refresh_token,
+                .access_token = cfg.drive.access_token,
+                .folder_id = cfg.drive.folder_id,
+            };
+            cloud_drive_progress_t dp = { .base = 35 + ((target_done - 1) * 60 / target_total),
+                                          .span = 60 / target_total, .name = remote_name };
+            char file_id[128] = {0};
+            cloud_set_step(dp.base, "Uploading to Google Drive", remote_name);
+            int ok = gdrive_direct_upload(&creds, stage_path, remote_name, cloud_drive_progress, &dp,
+                                          file_id, sizeof(file_id), target_err, sizeof(target_err)) == 0;
+            if (ok) {
+                success_count++;
+                snprintf(all_paths + strlen(all_paths), sizeof(all_paths) - strlen(all_paths),
+                         "%sdrive:%s", all_paths[0] ? "; " : "", remote_name);
+            } else {
+                fail_count++;
+                snprintf(err + strlen(err), sizeof(err) - strlen(err), "%sdrive: %s",
+                         err[0] ? "; " : "", target_err);
+            }
+            snprintf(step_msg, sizeof(step_msg), "Google Drive backup %s (%d/%d)",
                      ok ? "done" : "failed", target_done, target_total);
             cloud_set_step(35 + (target_done * 60 / target_total), step_msg, remote_name);
             notify("Garlic SaveMgr: %s", step_msg);
@@ -4665,7 +4724,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      json_escape(err, err_esc, sizeof(err_esc));
      snprintf(json, sizeof(json),
          "{\"ok\":true,\"exists\":%s,\"config_error\":\"%s\","
-         "\"direct_drive_supported\":false,\"config\":%s}",
+         "\"direct_drive_supported\":true,\"config\":%s}",
          ok ? "true" : "false", err_esc, cfg_json);
      http_json(sock, json);
  }
@@ -4773,7 +4832,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          "{\"config_ok\":%s,\"enabled\":%s,\"provider\":\"%s\",\"drive_mode\":\"%s\","
          "\"host\":\"%s\",\"port\":%d,"
          "\"remote_path\":\"%s\",\"use_tls\":%s,\"watch_count\":%d,"
-         "\"direct_drive_supported\":false,"
+         "\"direct_drive_supported\":true,"
          "\"running\":%s,\"progress\":%d,\"active\":\"%s\","
          "\"last_ok\":%s,\"last_error\":\"%s\",\"last_remote\":\"%s\","
          "\"config_error\":\"%s\"}",
@@ -4920,6 +4979,33 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      snprintf(json + pos, 64 * 1024 - pos, "]}");
      http_json(sock, json);
      free(json);
+ }
+
+ static void cloud_send_drive_direct_test(int sock) {
+     cloud_config_t cfg;
+     char err[512] = {0}, info[384] = {0}, esc[1024], json[1200];
+     memset(&cfg, 0, sizeof(cfg));
+     if (cloud_load_config(&cfg, err, sizeof(err)) < 0) {
+         if (!err[0]) snprintf(err, sizeof(err), "Cloud settings are not configured");
+     } else {
+         gdrive_direct_creds_t creds = {
+             .client_id = cfg.drive.client_id,
+             .client_secret = cfg.drive.client_secret,
+             .refresh_token = cfg.drive.refresh_token,
+             .access_token = cfg.drive.access_token,
+             .folder_id = cfg.drive.folder_id,
+         };
+         gdrive_direct_test(&creds, info, sizeof(info), err, sizeof(err));
+     }
+     memset(&cfg, 0, sizeof(cfg));
+     if (err[0]) {
+         json_escape(err, esc, sizeof(esc));
+         snprintf(json, sizeof(json), "{\"ok\":false,\"error\":\"%s\"}", esc);
+     } else {
+         json_escape(info, esc, sizeof(esc));
+         snprintf(json, sizeof(json), "{\"ok\":true,\"message\":\"%s\"}", esc);
+     }
+     http_json(sock, json);
  }
 
  static void cloud_queue_download(int sock, const char *id) {
@@ -6623,9 +6709,9 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          return;
      }
 
-     /* Direct Google Drive OAuth placeholders: direct mode needs a TLS backend in this payload. */
-     if (strcmp(method, "GET") == 0 && strncmp(url, "/api/cloud/google/", 18) == 0) {
-         http_json(sock, "{\"error\":\"Direct Google Drive OAuth needs HTTPS/TLS support not available in this payload build\",\"direct_drive_supported\":false}");
+     /* GET /api/cloud/google/test -> refresh the OAuth token and check the folder from the PS5 */
+     if (strcmp(method, "GET") == 0 && strcmp(url, "/api/cloud/google/test") == 0) {
+         cloud_send_drive_direct_test(sock);
          return;
      }
 
