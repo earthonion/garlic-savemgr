@@ -89,9 +89,9 @@ Supported destinations:
 - `usb`: writes encrypted/restorable ZIP archives to a connected USB drive, defaulting to `/mnt/usb0/garlic-backups`.
 - `ftp`: uploads from the PS5 to a passive plain FTP server.
 - `google_drive` with `"mode": "browser"`: the browser fetches the backup ZIP from the PS5 and uploads it to Google Drive. Use service-account auth for Shared Drives, or Browser OAuth Token auth for normal personal My Drive folders.
-- `google_drive` with `"mode": "direct"`: configurable, but disabled in this payload build because the PS5 SDK image exposes `libSceSsl.so` without public SSL headers for a safe HTTPS implementation.
+- `google_drive` with `"mode": "direct"`: the PS5 uploads the ZIP to Google Drive itself over HTTPS (TLS via the bundled [BearSSL](https://bearssl.org/), certificates checked against the embedded Google Trust Services / GlobalSign roots). Works for manual and auto backups without a browser. Needs OAuth2 `client_id`, `client_secret` and `refresh_token` (service accounts are not supported in direct mode).
 
-The legacy top-level `provider` field still works, but `backup_targets` can enable multiple destinations at once. Manual and auto title backups package one encrypted/restorable ZIP under `/data/garlic/tmp`, then distribute that same ZIP to every enabled PS5-side destination (`local`, `usb`, `ftp`). Google Drive browser mode remains a browser/queue destination.
+The legacy top-level `provider` field still works, but `backup_targets` can enable multiple destinations at once. Manual and auto title backups package one encrypted/restorable ZIP under `/data/garlic/tmp`, then distribute that same ZIP to every enabled PS5-side destination (`local`, `usb`, `ftp`, and `google_drive` in direct mode), so for example FTP and Google Drive can both receive every backup. Google Drive browser mode remains a browser/queue destination.
 
 ### Backup retention (`keep_last`)
 
@@ -111,7 +111,7 @@ Auto upload behavior:
 - FTP uploads immediately from the PS5 using the same encrypted/restorable title ZIP as Cloud Backup All.
 - Local and USB targets write immediately from the PS5 using the same encrypted/restorable title ZIP as Cloud Backup All. Files are written as `.tmp` first, then renamed to `.zip` when complete.
 - Google Drive browser mode writes pending ZIPs to `/data/garlic/cloud_queue/`. The Settings page polls the queue and uploads pending backups when the browser is open with valid Drive auth.
-- Google Drive direct mode remains unsupported, but can still queue browser uploads when `queue_for_browser_drive` is true.
+- Google Drive direct mode uploads immediately from the PS5: it refreshes the OAuth2 access token, opens a resumable upload session in the configured folder and streams the ZIP. Settings -> Test Drive Access (with Direct mode selected and settings saved) runs the same token refresh and folder check on the PS5 via `GET /api/cloud/google/test`. The PS5 clock must be roughly correct for certificate validation.
 
 The manual API endpoints are:
 
@@ -127,6 +127,7 @@ The manual API endpoints are:
 - `GET /api/cloud/queue`
 - `GET /api/cloud/queue_download?id=<queue_id>`
 - `POST /api/cloud/queue_done?id=<queue_id>`
+- `GET /api/cloud/google/test` (direct Drive mode)
 
 If `watch_titles` is non-empty, manual cloud uploads are limited to those title IDs. FTP `use_tls` still fails with a clear error instead of silently downgrading.
 
@@ -208,9 +209,10 @@ docker rm -f <CONTAINER_ID>
 
 ## Building
 
-Requires the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk).
+Requires the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk). BearSSL is a git submodule:
 
 ```sh
+git submodule update --init
 make PS5_PAYLOAD_SDK=/path/to/ps5-payload-sdk
 ```
 
