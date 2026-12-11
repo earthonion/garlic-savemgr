@@ -1348,11 +1348,6 @@ async function renderSettings() {
       + '<div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:16px">'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-bottom:12px">'
       + '<input id="setEnabled" type="checkbox" ' + (cfg.enabled ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.enable_cloud', 'Enable Cloud Backup') + '</label>'
-      + '<label style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">' + t('settings.provider', 'Provider') + '</label>'
-      + '<select id="setProvider" onchange="updateSettingsVisibility()" style="width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:8px 10px;border-radius:8px">'
-      + '<option value="ftp"' + ((cfg.provider || 'ftp') === 'ftp' ? ' selected' : '') + '>FTP</option>'
-      + '<option value="google_drive"' + (cfg.provider === 'google_drive' ? ' selected' : '') + '>Google Drive</option>'
-      + '</select>'
       + settingsInput('setWatch', t('settings.watch_titles', 'Watch Titles (comma separated, blank = all)'), (cfg.watch_titles || []).join(', '))
       + '<div id="ftpSettings" style="margin-top:14px">'
       + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">FTP</div>'
@@ -1441,12 +1436,11 @@ async function renderSettings() {
 }
 
 function updateSettingsVisibility() {
-  const p = $('setProvider') ? $('setProvider').value : 'ftp';
   const m = $('setDriveMode') ? $('setDriveMode').value : 'browser';
   const a = $('setDriveAuth') ? $('setDriveAuth').value : 'service_account';
   /* Every enabled destination shows its settings, so FTP and Drive can be configured together. */
-  const ftpOn = p === 'ftp' || ($('setTargetFtp') && $('setTargetFtp').checked);
-  const driveOn = p === 'google_drive' || ($('setTargetDrive') && $('setTargetDrive').checked);
+  const ftpOn = !!($('setTargetFtp') && $('setTargetFtp').checked);
+  const driveOn = !!($('setTargetDrive') && $('setTargetDrive').checked);
   if ($('ftpSettings')) $('ftpSettings').style.display = ftpOn ? 'block' : 'none';
   if ($('driveSettings')) $('driveSettings').style.display = driveOn ? 'block' : 'none';
   if ($('driveOAuthRefreshSettings')) $('driveOAuthRefreshSettings').style.display = (driveOn && a === 'oauth_refresh') ? 'block' : 'none';
@@ -1482,7 +1476,8 @@ async function saveCloudSettings() {
   }
   const cfg = {
     enabled: $('setEnabled').checked,
-    provider: $('setProvider').value,
+    /* Legacy single-destination field, kept for older builds; the backup_targets checkboxes decide where backups go. */
+    provider: ($('setTargetDrive').checked && !$('setTargetFtp').checked) ? 'google_drive' : 'ftp',
     watch_titles: watch,
     ftp: {
       host: $('setFtpHost').value.trim(),
@@ -1546,8 +1541,12 @@ async function testCloudSettings() {
       log('Cloud config: ' + d.config_error, 'err');
       return;
     }
-    log('Cloud config OK: ' + d.provider + (d.provider === 'google_drive' ? ' / ' + d.drive_mode : ''), 'ok');
-    if (d.provider === 'ftp') {
+    const cfg = await loadCloudConfigForAction();
+    const targets = cfg.backup_targets || {};
+    const ftpOn = (targets.ftp && targets.ftp.enabled) || (!targets.ftp && cfg.provider === 'ftp');
+    const driveOn = isDriveTarget(cfg);
+    log('Cloud config OK: ' + [ftpOn ? 'FTP' : '', driveOn ? 'Google Drive / ' + d.drive_mode : ''].filter(Boolean).join(' + '), 'ok');
+    if (ftpOn) {
       log('Testing FTP to ' + (d.host || '?') + ':' + (d.port || 21) + ' from PS5...');
       const tr = await fetch('/api/cloud/test_ftp');
       const td = await tr.json();
@@ -4593,9 +4592,7 @@ async function loadCloudConfigForAction() {
 async function googleDriveBackup(packageUrl, fallbackName, label) {
   const cfg = await loadCloudConfigForAction();
   const gd = cfg.google_drive || {};
-  const targets = cfg.backup_targets || {};
-  const driveTarget = (targets.google_drive && targets.google_drive.enabled) || cfg.provider === 'google_drive';
-  if (!driveTarget || (gd.mode || 'browser') !== 'browser') return false;
+  if (!isDriveTarget(cfg) || (gd.mode || 'browser') !== 'browser') return false;
   log('Packaging ' + label + ' for Google Drive...');
   const pr = await fetch(packageUrl);
   const ct = pr.headers.get('Content-Type') || '';
@@ -4610,6 +4607,12 @@ async function googleDriveBackup(packageUrl, fallbackName, label) {
   const result = await uploadBlobToDrive(blob, filename, cfg);
   log('Google Drive upload complete' + (result.id ? ': ' + result.id : ''), 'ok');
   return true;
+}
+
+function isDriveTarget(cfg) {
+  const targets = cfg.backup_targets || {};
+  if (targets.google_drive) return !!targets.google_drive.enabled;
+  return cfg.provider === 'google_drive';
 }
 
 function hasPs5BackupTargets(cfg) {
@@ -4661,7 +4664,7 @@ async function drainDriveQueue(manual) {
   try {
     const cfg = await loadCloudConfigForAction();
     const gd = cfg.google_drive || {};
-    if (cfg.provider !== 'google_drive' || (gd.mode || 'browser') !== 'browser') return;
+    if (!isDriveTarget(cfg) || (gd.mode || 'browser') !== 'browser') return;
     const queue = await loadDriveQueueStatus();
     if (!queue.length) {
       if (manual) log('No pending Google Drive backups');

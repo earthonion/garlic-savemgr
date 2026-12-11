@@ -67,7 +67,6 @@ window.GARLIC_I18N['zh-CN'] = {
     'settings.language_help': '语言偏好仅保存在当前浏览器中。',
     'settings.description': '云备份设置保存在 /data/garlic/cloud.json。已保存的密码和私钥字段显示为 ********。',
     'settings.enable_cloud': '启用云备份',
-    'settings.provider': '服务提供方',
     'settings.watch_titles': '监控的游戏 Title ID（逗号分隔，留空表示全部）',
     'settings.host': '主机',
     'settings.port': '端口',
