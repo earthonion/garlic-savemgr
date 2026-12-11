@@ -82,6 +82,7 @@ window.GARLIC_I18N['zh-CN'] = {
     'settings.queue_drive': '将 Google Drive 备份加入浏览器上传队列',
     'settings.auto_loading': '正在加载自动备份状态...',
     'settings.destinations': '备份目标',
+    'settings.general': '常规',
     'settings.local_folder': 'PS5 本地文件夹',
     'settings.usb_folder': 'USB 文件夹',
     'settings.keep_last': '每个游戏保留最近 N 个备份（0 = 全部保留）',
