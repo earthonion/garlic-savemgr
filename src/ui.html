@@ -1343,90 +1343,88 @@ async function renderSettings() {
     const saForTextarea = storedSa || ((gd.service_account && gd.service_account.private_key && gd.service_account.private_key !== '********') ? JSON.stringify(gd.service_account, null, 2) : '');
     const cloudSettings = $('cloudSettings');
     if (!cloudSettings) return;
-    cloudSettings.innerHTML =
-      '<div style="font-size:12px;color:var(--dm);margin-bottom:16px">' + t('settings.description', 'Cloud backup settings are saved to /data/garlic/cloud.json. Password/private-key fields show ******** when already stored.') + '</div>'
-      + '<div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:16px">'
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-bottom:12px">'
-      + '<input id="setEnabled" type="checkbox" ' + (cfg.enabled ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.enable_cloud', 'Enable Cloud Backup') + '</label>'
-      + '<label style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">' + t('settings.provider', 'Provider') + '</label>'
-      + '<select id="setProvider" onchange="updateSettingsVisibility()" style="width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:8px 10px;border-radius:8px">'
-      + '<option value="ftp"' + ((cfg.provider || 'ftp') === 'ftp' ? ' selected' : '') + '>FTP</option>'
-      + '<option value="google_drive"' + (cfg.provider === 'google_drive' ? ' selected' : '') + '>Google Drive</option>'
-      + '</select>'
-      + settingsInput('setWatch', t('settings.watch_titles', 'Watch Titles (comma separated, blank = all)'), (cfg.watch_titles || []).join(', '))
-      + '<div id="ftpSettings" style="margin-top:14px">'
-      + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">FTP</div>'
-      + settingsInput('setFtpHost', t('settings.host', 'Host'), ftp.host || '')
+    const card = 'background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:12px';
+    const h = (txt) => '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">' + txt + '</div>';
+    const check = (id, checked, label, extra) => '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
+      + '<input id="' + id + '" type="checkbox" ' + (checked ? 'checked ' : '') + (extra || '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + label + '</label>';
+    const help = (txt, color) => '<div style="font-size:11px;color:' + (color || 'var(--dm)') + ';margin-top:6px">' + txt + '</div>';
+    /* One collapsible card per destination: the checkbox enables it and shows its settings. */
+    const dest = (key, cbId, checked, title, body) => '<div class="dest-card" style="' + card + ';padding:0">'
+      + '<label style="display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:pointer;font-size:14px;font-weight:800;color:var(--tx)">'
+      + '<input id="' + cbId + '" type="checkbox" onchange="updateSettingsVisibility()" ' + (checked ? 'checked' : '') + ' style="accent-color:var(--ac);width:18px;height:18px">'
+      + '<span style="flex:1">' + title + '</span>'
+      + '<span id="' + key + 'Chevron" style="color:var(--dm);font-size:11px">▼</span></label>'
+      + '<div id="' + key + 'Settings" style="padding:0 16px 16px;border-top:1px solid var(--bd)">' + body + '</div>'
+      + '</div>';
+    const btnRow = (html) => '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px">' + html + '</div>';
+    const sel = (id, opts, value) => '<select id="' + id + '" onchange="updateSettingsVisibility()" style="width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:8px 10px;border-radius:8px">'
+      + opts.map(o => '<option value="' + o[0] + '"' + (value === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
+    const lbl = (txt) => '<label style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">' + txt + '</label>';
+
+    const ftpBody = settingsInput('setFtpHost', t('settings.host', 'Host'), ftp.host || '')
       + settingsInput('setFtpPort', t('settings.port', 'Port'), String(ftp.port || 21), 'number')
       + settingsInput('setFtpUser', t('settings.user', 'User'), ftp.user || '')
       + settingsInput('setFtpPass', t('settings.password', 'Password'), ftp.pass || '', 'password')
       + settingsInput('setFtpPath', t('settings.remote_path', 'Remote Path'), ftp.remote_path || '/')
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setFtpTls" type="checkbox" ' + (ftp.use_tls ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.use_tls', 'Use TLS (currently rejected by backend)') + '</label>'
-      + '</div>'
-      + '<div style="margin-top:14px">'
-      + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">' + t('settings.auto_backup', 'Auto Backup') + '</div>'
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setAutoEnabled" type="checkbox" ' + (auto.enabled || auto.auto_enabled ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.enable_auto', 'Enable automatic backup after watched game closes') + '</label>'
-      + settingsInput('setAutoPoll', t('settings.poll_seconds', 'Poll Interval Seconds'), String(auto.poll_seconds || 5), 'number')
-      + settingsInput('setAutoSettle', t('settings.settle_seconds', 'Settle Delay Seconds After Close'), String(auto.settle_seconds || 15), 'number')
-      + '<div style="font-size:10px;color:var(--dm);margin:-4px 0 8px">' + t('settings.settle_help', 'Upload runs once after a watched game closes, then waits this many seconds for saves to finish writing.') + '</div>'
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setAutoQueueDrive" type="checkbox" ' + (auto.queue_for_browser_drive !== false ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.queue_drive', 'Queue Google Drive backups for browser upload') + '</label>'
-      + '<div id="autoStatus" style="font-size:11px;color:var(--dm);margin-top:8px">' + t('settings.auto_loading', 'Auto status loading...') + '</div>'
-      + '</div>'
-      + '<div style="margin-top:14px">'
-      + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">' + t('settings.destinations', 'Backup Destinations') + '</div>'
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setTargetLocal" type="checkbox" ' + (localTarget.enabled ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.local_folder', 'Local PS5 folder') + '</label>'
-      + settingsInput('setTargetLocalPath', t('settings.local_folder', 'Local Folder'), localTarget.path || '/data/garlic/backups')
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setTargetUsb" type="checkbox" ' + (usbTarget.enabled ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.usb_folder', 'USB folder') + '</label>'
-      + settingsInput('setTargetUsbPath', t('settings.usb_folder', 'USB Folder'), usbTarget.path || '/mnt/usb0/garlic-backups')
-      + settingsInput('setTargetKeepLast', t('settings.keep_last', 'Keep last N backups per title (0 = keep all)'), String(targets.keep_last || 0), 'number', 'min="0" max="1000" step="1"')
-      + '<div style="font-size:10px;color:var(--dm);margin:-4px 0 8px">' + t('settings.keep_last_help', 'Applies to Local and USB folders. After a successful backup, older ZIPs of the same title/save are deleted. FTP and Google Drive are not affected.') + '</div>'
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setTargetFtp" type="checkbox" ' + (ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> FTP</label>'
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setTargetDrive" type="checkbox" ' + (driveTarget.enabled || (!targets.google_drive && cfg.provider === 'google_drive') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.drive_browser', 'Google Drive browser upload') + '</label>'
-      + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.destinations_help', 'Manual and auto title backups write one encrypted/restorable ZIP to every enabled destination. Drive uploads are handled by the browser queue.') + '</div>'
-      + '</div>'
-      + '<div id="driveSettings" style="margin-top:14px">'
-      + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">Google Drive</div>'
-      + '<label style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">' + t('settings.mode', 'Mode') + '</label>'
-      + '<select id="setDriveMode" onchange="updateSettingsVisibility()" style="width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:8px 10px;border-radius:8px">'
-      + '<option value="browser"' + ((gd.mode || 'browser') === 'browser' ? ' selected' : '') + '>' + t('settings.browser_assisted', 'Browser Assisted') + '</option>'
-      + '<option value="direct"' + (gd.mode === 'direct' ? ' selected' : '') + '>' + t('settings.direct_ps5', 'Direct PS5 (requires TLS backend)') + '</option>'
-      + '</select>'
+      + check('setFtpTls', ftp.use_tls, t('settings.use_tls', 'Use TLS (currently rejected by backend)'))
+      + btnRow('<button class="btn" onclick="testCloudSettings()">' + t('settings.test_ftp', 'Test FTP / Status') + '</button>');
+
+    const driveBody = lbl(t('settings.mode', 'Mode'))
+      + sel('setDriveMode', [['browser', t('settings.browser_assisted', 'Browser Assisted')], ['direct', t('settings.direct_ps5', 'Direct from PS5 (HTTPS)')]], gd.mode || 'browser')
       + settingsInput('setDriveFolder', t('settings.folder_id', 'Folder ID (required)'), gd.folder_id || '')
-      + '<label style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">' + t('settings.browser_auth', 'Browser Upload Auth') + '</label>'
-      + '<select id="setDriveAuth" onchange="updateSettingsVisibility()" style="width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:8px 10px;border-radius:8px">'
-      + '<option value="oauth_refresh"' + (driveAuth === 'oauth_refresh' ? ' selected' : '') + '>' + t('settings.oauth_personal', 'OAuth2 (Personal My Drive)') + '</option>'
-      + '<option value="service_account"' + (driveAuth === 'service_account' ? ' selected' : '') + '>' + t('settings.service_shared', 'Service Account (Shared Drive only)') + '</option>'
-      + '</select>'
+      + '<div id="driveAuthPicker">' + lbl(t('settings.browser_auth', 'Browser Upload Auth'))
+      + sel('setDriveAuth', [['oauth_refresh', t('settings.oauth_personal', 'OAuth2 (Personal My Drive)')], ['service_account', t('settings.service_shared', 'Service Account (Shared Drive only)')]], driveAuth)
+      + '</div>'
       + '<div id="driveOAuthRefreshSettings" style="margin-top:8px">'
       + settingsInput('setDriveClientId', t('settings.oauth_client_id', 'OAuth Client ID'), gd.client_id || '')
       + settingsInput('setDriveClientSecret', t('settings.oauth_client_secret', 'OAuth Client Secret'), gd.client_secret || '', 'password')
       + settingsInput('setDriveRefreshToken', t('settings.oauth_refresh_token', 'OAuth Refresh Token'), gd.refresh_token || '', 'password')
-      + settingsInput('setDriveAccessToken', t('settings.oauth_access_token', 'OAuth Access Token'), accessToken, 'password')
-      + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.oauth_help', 'All four values come from your Google OAuth client. Paste Client ID, Client Secret, Refresh Token, and Access Token from OAuth Playground (or your own OAuth flow). Saved to cloud.json on the PS5; secret and tokens show ******** when already stored.') + '</div>'
-      + '<div style="font-size:11px;color:var(--dm);margin-top:4px">' + t('settings.oauth_refresh_help', 'When the access token expires (~1 hour), uploads auto-refresh it using the refresh token. Re-paste a new access token from Playground if refresh fails.') + '</div>'
-      + '<div style="font-size:11px;color:var(--dm);margin-top:4px">' + t('settings.oauth_setup_prefix', 'Setup') + ': <a href="https://developers.google.com/oauthplayground/" target="_blank" rel="noopener" style="color:var(--ac)">Google OAuth Playground</a> → ' + t('settings.oauth_setup_steps', 'gear icon → use your OAuth credentials → Drive API v3 scope → Authorize → Exchange → copy both tokens.') + '</div>'
+      + '<div id="driveAccessTokenRow">' + settingsInput('setDriveAccessToken', t('settings.oauth_access_token', 'OAuth Access Token'), accessToken, 'password') + '</div>'
+      + '<details style="margin-top:10px;font-size:11px;color:var(--dm)"><summary style="cursor:pointer;color:var(--ac)">' + t('settings.oauth_setup_prefix', 'Setup') + '</summary>'
+      + help(t('settings.oauth_help', 'All four values come from your Google OAuth client. Paste Client ID, Client Secret, Refresh Token, and Access Token from OAuth Playground (or your own OAuth flow). Saved to cloud.json on the PS5; secret and tokens show ******** when already stored.'))
+      + help(t('settings.oauth_refresh_help', 'When the access token expires (~1 hour), uploads auto-refresh it using the refresh token. Re-paste a new access token from Playground if refresh fails.'))
+      + help('<a href="https://developers.google.com/oauthplayground/" target="_blank" rel="noopener" style="color:var(--ac)">Google OAuth Playground</a> → ' + t('settings.oauth_setup_steps', 'gear icon → use your OAuth credentials → Drive API v3 scope → Authorize → Exchange → copy both tokens.'))
+      + '</details>'
       + '</div>'
       + '<div id="driveSaSettings" style="margin-top:8px">'
       + settingsTextarea('setDriveServiceAccount', t('settings.service_json', 'Service Account JSON (stored in this browser by default)'), saForTextarea, 8)
-      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
-      + '<input id="setDriveSaveSa" type="checkbox" style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.save_service_ps5', 'Also save service account to PS5 config') + '</label>'
-      + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.service_account_help', 'Service accounts can upload only to Shared Drives or Workspace delegated drives. For normal My Drive folders, use OAuth2 above.') + '</div>'
+      + check('setDriveSaveSa', false, t('settings.save_service_ps5', 'Also save service account to PS5 config'))
+      + help(t('settings.service_account_help', 'Service accounts can upload only to Shared Drives or Workspace delegated drives. For normal My Drive folders, use OAuth2 above.'))
       + '</div>'
-      + '<div id="directNote" style="font-size:11px;color:#c89b00;margin-top:8px">' + t('settings.direct_note', 'Direct PS5 Google Drive is configured here, but this payload build reports direct_drive_supported=false until a TLS backend is available.') + '</div>'
+      + '<div id="directNote">' + help(t('settings.direct_note', 'The PS5 uploads every backup to Drive itself over HTTPS, for manual and auto backups, with no browser open. Direct mode uses the OAuth2 Client ID, Client Secret and Refresh Token; service accounts are not supported. Save settings before testing.'), '#c89b00') + '</div>'
+      + btnRow('<button class="btn" onclick="testDriveAccess()">' + t('settings.test_drive', 'Test Drive Access') + '</button>'
+        + '<button id="driveQueueBtn" class="btn" onclick="drainDriveQueue(true)">' + t('settings.upload_pending', 'Upload Pending Drive Backups') + '</button>');
+
+    cloudSettings.innerHTML =
+      '<div style="font-size:12px;color:var(--dm);margin-bottom:16px">' + t('settings.description', 'Cloud backup settings are saved to /data/garlic/cloud.json. Password/private-key fields show ******** when already stored.') + '</div>'
+      + '<div style="' + card + '">'
+      + h(t('settings.general', 'General'))
+      + check('setEnabled', cfg.enabled, t('settings.enable_cloud', 'Enable Cloud Backup'))
+      + settingsInput('setWatch', t('settings.watch_titles', 'Watch Titles (comma separated, blank = all)'), (cfg.watch_titles || []).join(', '))
       + '</div>'
-      + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px">'
+      + '<div style="font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px;margin:18px 0 4px">' + t('settings.destinations', 'Backup Destinations') + '</div>'
+      + '<div style="font-size:11px;color:var(--dm);margin-bottom:10px">' + t('settings.destinations_help', 'Manual and auto title backups write one encrypted/restorable ZIP to every enabled destination, so FTP and Google Drive can be used together. In Browser Assisted mode Drive uploads go through the browser queue; in Direct mode the PS5 uploads them itself.') + '</div>'
+      + dest('ftp', 'setTargetFtp', ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp'), 'FTP', ftpBody)
+      + dest('drive', 'setTargetDrive', driveTarget.enabled || (!targets.google_drive && cfg.provider === 'google_drive'), t('settings.drive_target', 'Google Drive'), driveBody)
+      + dest('usb', 'setTargetUsb', usbTarget.enabled, t('settings.usb_folder', 'USB folder'),
+          settingsInput('setTargetUsbPath', t('settings.usb_folder', 'USB Folder'), usbTarget.path || '/mnt/usb0/garlic-backups'))
+      + dest('local', 'setTargetLocal', localTarget.enabled, t('settings.local_folder', 'Local PS5 folder'),
+          settingsInput('setTargetLocalPath', t('settings.local_folder', 'Local Folder'), localTarget.path || '/data/garlic/backups'))
+      + '<div id="keepLastSettings" style="margin:0 4px 12px">'
+      + settingsInput('setTargetKeepLast', t('settings.keep_last', 'Keep last N backups per title (0 = keep all)'), String(targets.keep_last || 0), 'number', 'min="0" max="1000" step="1"')
+      + help(t('settings.keep_last_help', 'Applies to Local and USB folders. After a successful backup, older ZIPs of the same title/save are deleted. FTP and Google Drive are not affected.'))
+      + '</div>'
+      + '<div style="' + card + ';margin-top:18px">'
+      + h(t('settings.auto_backup', 'Auto Backup'))
+      + check('setAutoEnabled', auto.enabled || auto.auto_enabled, t('settings.enable_auto', 'Enable automatic backup after watched game closes'))
+      + settingsInput('setAutoPoll', t('settings.poll_seconds', 'Poll Interval Seconds'), String(auto.poll_seconds || 5), 'number')
+      + settingsInput('setAutoSettle', t('settings.settle_seconds', 'Settle Delay Seconds After Close'), String(auto.settle_seconds || 15), 'number')
+      + help(t('settings.settle_help', 'Upload runs once after a watched game closes, then waits this many seconds for saves to finish writing.'))
+      + '<div id="autoQueueDriveRow">' + check('setAutoQueueDrive', auto.queue_for_browser_drive !== false, t('settings.queue_drive', 'Queue Google Drive backups for browser upload')) + '</div>'
+      + '<div id="autoStatus" style="font-size:11px;color:var(--dm);margin-top:8px">' + t('settings.auto_loading', 'Auto status loading...') + '</div>'
+      + '</div>'
+      + '<div style="display:flex;justify-content:flex-end;margin-top:16px">'
       + '<button class="btn grn" onclick="saveCloudSettings()">' + t('settings.save_settings', 'Save Settings') + '</button>'
-      + '<button class="btn" onclick="testCloudSettings()">' + t('settings.test_ftp', 'Test FTP / Status') + '</button>'
-      + '<button class="btn" onclick="testDriveAccess()">' + t('settings.test_drive', 'Test Drive Access') + '</button>'
-      + '<button class="btn" onclick="drainDriveQueue(true)">' + t('settings.upload_pending', 'Upload Pending Drive Backups') + '</button>'
-      + '</div>'
       + '</div>';
     updateSettingsVisibility();
     refreshAutoStatus();
@@ -1441,14 +1439,26 @@ async function renderSettings() {
 }
 
 function updateSettingsVisibility() {
-  const p = $('setProvider') ? $('setProvider').value : 'ftp';
   const m = $('setDriveMode') ? $('setDriveMode').value : 'browser';
   const a = $('setDriveAuth') ? $('setDriveAuth').value : 'service_account';
-  if ($('ftpSettings')) $('ftpSettings').style.display = p === 'ftp' ? 'block' : 'none';
-  if ($('driveSettings')) $('driveSettings').style.display = p === 'google_drive' ? 'block' : 'none';
-  if ($('driveOAuthRefreshSettings')) $('driveOAuthRefreshSettings').style.display = (p === 'google_drive' && a === 'oauth_refresh') ? 'block' : 'none';
-  if ($('driveSaSettings')) $('driveSaSettings').style.display = (p === 'google_drive' && a === 'service_account') ? 'block' : 'none';
-  if ($('directNote')) $('directNote').style.display = (p === 'google_drive' && m === 'direct') ? 'block' : 'none';
+  const on = (id) => !!($(id) && $(id).checked);
+  const show = (id, v) => { if ($(id)) $(id).style.display = v ? 'block' : 'none'; };
+  /* Each destination card expands only while its checkbox is on. */
+  [['ftp', 'setTargetFtp'], ['drive', 'setTargetDrive'], ['usb', 'setTargetUsb'], ['local', 'setTargetLocal']].forEach(([k, id]) => {
+    show(k + 'Settings', on(id));
+    if ($(k + 'Chevron')) $(k + 'Chevron').textContent = on(id) ? '▼' : '▶';
+  });
+  const direct = m === 'direct';
+  /* Direct mode only uses the OAuth refresh flow; browser-only options are hidden. */
+  const auth = direct ? 'oauth_refresh' : a;
+  show('driveAuthPicker', !direct);
+  show('driveOAuthRefreshSettings', auth === 'oauth_refresh');
+  show('driveAccessTokenRow', !direct);
+  show('driveSaSettings', auth === 'service_account');
+  show('directNote', direct);
+  if ($('driveQueueBtn')) $('driveQueueBtn').style.display = direct ? 'none' : '';
+  show('autoQueueDriveRow', on('setTargetDrive') && !direct);
+  show('keepLastSettings', on('setTargetUsb') || on('setTargetLocal'));
 }
 
 function normalizeDriveToken(token) {
@@ -1462,7 +1472,9 @@ function normalizeDriveToken(token) {
 
 async function saveCloudSettings() {
   const watch = ($('setWatch').value || '').split(',').map(x => x.trim()).filter(Boolean);
-  const driveAuth = $('setDriveAuth') ? $('setDriveAuth').value : 'oauth_refresh';
+  /* Direct mode always uses the OAuth refresh flow (the picker is hidden there). */
+  const driveAuth = ($('setDriveMode') && $('setDriveMode').value === 'direct') ? 'oauth_refresh'
+    : ($('setDriveAuth') ? $('setDriveAuth').value : 'oauth_refresh');
   localStorage.setItem('gdrive_auth_mode', driveAuth);
   const accessToken = normalizeDriveToken($('setDriveAccessToken') ? $('setDriveAccessToken').value : '');
   if (accessToken && accessToken !== '********') localStorage.setItem('gdrive_access_token', accessToken);
@@ -1479,7 +1491,8 @@ async function saveCloudSettings() {
   }
   const cfg = {
     enabled: $('setEnabled').checked,
-    provider: $('setProvider').value,
+    /* Legacy single-destination field, kept for older builds; the backup_targets checkboxes decide where backups go. */
+    provider: ($('setTargetDrive').checked && !$('setTargetFtp').checked) ? 'google_drive' : 'ftp',
     watch_titles: watch,
     ftp: {
       host: $('setFtpHost').value.trim(),
@@ -1543,8 +1556,12 @@ async function testCloudSettings() {
       log('Cloud config: ' + d.config_error, 'err');
       return;
     }
-    log('Cloud config OK: ' + d.provider + (d.provider === 'google_drive' ? ' / ' + d.drive_mode : ''), 'ok');
-    if (d.provider === 'ftp') {
+    const cfg = await loadCloudConfigForAction();
+    const targets = cfg.backup_targets || {};
+    const ftpOn = (targets.ftp && targets.ftp.enabled) || (!targets.ftp && cfg.provider === 'ftp');
+    const driveOn = isDriveTarget(cfg);
+    log('Cloud config OK: ' + [ftpOn ? 'FTP' : '', driveOn ? 'Google Drive / ' + d.drive_mode : ''].filter(Boolean).join(' + '), 'ok');
+    if (ftpOn) {
       log('Testing FTP to ' + (d.host || '?') + ':' + (d.port || 21) + ' from PS5...');
       const tr = await fetch('/api/cloud/test_ftp');
       const td = await tr.json();
@@ -1874,6 +1891,15 @@ async function driveAccessToken(cfg) {
 
 async function testDriveAccess() {
   try {
+    if ($('setDriveMode') && $('setDriveMode').value === 'direct') {
+      /* Direct mode: the PS5 itself refreshes the token and checks the saved folder over HTTPS. */
+      log(t('settings.direct_testing', 'Testing direct Drive access from the PS5...'));
+      const r = await fetch('/api/cloud/google/test');
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Direct Drive test failed');
+      log(d.message, 'ok');
+      return;
+    }
     const cfg = await loadCloudConfigForAction();
     const token = await driveAccessToken(cfg);
     const folderId = ($('setDriveFolder') ? $('setDriveFolder').value.trim() : ((cfg.google_drive || {}).folder_id || ''));
@@ -4581,9 +4607,7 @@ async function loadCloudConfigForAction() {
 async function googleDriveBackup(packageUrl, fallbackName, label) {
   const cfg = await loadCloudConfigForAction();
   const gd = cfg.google_drive || {};
-  const targets = cfg.backup_targets || {};
-  const driveTarget = (targets.google_drive && targets.google_drive.enabled) || cfg.provider === 'google_drive';
-  if (!driveTarget || (gd.mode || 'browser') !== 'browser') return false;
+  if (!isDriveTarget(cfg) || (gd.mode || 'browser') !== 'browser') return false;
   log('Packaging ' + label + ' for Google Drive...');
   const pr = await fetch(packageUrl);
   const ct = pr.headers.get('Content-Type') || '';
@@ -4598,6 +4622,12 @@ async function googleDriveBackup(packageUrl, fallbackName, label) {
   const result = await uploadBlobToDrive(blob, filename, cfg);
   log('Google Drive upload complete' + (result.id ? ': ' + result.id : ''), 'ok');
   return true;
+}
+
+function isDriveTarget(cfg) {
+  const targets = cfg.backup_targets || {};
+  if (targets.google_drive) return !!targets.google_drive.enabled;
+  return cfg.provider === 'google_drive';
 }
 
 function hasPs5BackupTargets(cfg) {
@@ -4649,7 +4679,7 @@ async function drainDriveQueue(manual) {
   try {
     const cfg = await loadCloudConfigForAction();
     const gd = cfg.google_drive || {};
-    if (cfg.provider !== 'google_drive' || (gd.mode || 'browser') !== 'browser') return;
+    if (!isDriveTarget(cfg) || (gd.mode || 'browser') !== 'browser') return;
     const queue = await loadDriveQueueStatus();
     if (!queue.length) {
       if (manual) log('No pending Google Drive backups');
