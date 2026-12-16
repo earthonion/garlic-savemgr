@@ -986,6 +986,12 @@ function updateDrawer() {
 let users = [];
 let curUid = '';
 
+function profileLabel(uid) {
+  if (!uid) return 'profile unknown';
+  const u = users.find(x => x.id === uid);
+  return u ? u.name + ' (' + uid + ')' : uid;
+}
+
 async function loadUsers() {
   try {
     const r = await fetch('/api/users');
@@ -1136,10 +1142,11 @@ function renderGroup(g, h) {
   if (g.items.length === 1) {
     const i = g.items[0], s = S[i];
     const bu = s.backup ? '<span class="badge badge-bu">' + t('badge.backup', 'BACKUP') + '</span>' : '';
+    const src = s.usb ? ' · ' + esc(profileLabel(s.uid)) : '';
     h += '<div class="sv' + (i === si ? ' sel' : '') + '" onclick="sel(' + i + ')">';
     h += '<div class="sv-row">' + bulkTitleCheckbox(g.title_id, anyUsb);
     h += '<div class="sv-body"><div class="tid">' + bu + badge + esc(g.name) + tdots + '</div>';
-    h += '<div class="sn">' + esc(s.save_name) + '</div></div></div></div>';
+    h += '<div class="sn">' + esc(s.save_name) + src + '</div></div></div></div>';
   } else {
     const open = exG.has(gkey);
     const anySel = g.items.includes(si);
@@ -1153,9 +1160,10 @@ function renderGroup(g, h) {
         const s = S[i];
         const bu = s.backup ? '<span class="badge badge-bu">' + t('badge.backup', 'BACKUP') + '</span>' : '';
         const dots = saveDots(i);
+        const src = s.usb ? ' · ' + esc(profileLabel(s.uid)) : '';
         h += '<div class="sv' + (i === si ? ' sel' : '') + '" onclick="sel(' + i + ')" style="padding-left:16px">';
         h += '<div class="sv-row"><span style="width:22px;flex-shrink:0"></span>';
-        h += '<div class="sv-body"><div class="sn" style="color:var(--tx)">' + bu + esc(s.save_name) + dots + '</div></div></div></div>';
+        h += '<div class="sv-body"><div class="sn" style="color:var(--tx)">' + bu + esc(s.save_name) + src + dots + '</div></div></div></div>';
       });
     }
   }
@@ -3452,7 +3460,17 @@ function showTitleMenu(e, titleId, isUsb) {
   const tid = titleId.replace(/'/g, "\\'");
   let items = '';
   if (isUsb) {
-    items += '<div onclick="importAllUsb(\'' + tid + '\')">' + t('toolbar.import_all', 'Import All to System') + '</div>';
+    const usbSaves = S.map((s, i) => ({s, i})).filter(x => x.s.usb && x.s.title_id === titleId);
+    const sources = [...new Set(usbSaves.map(x => x.s.uid || ''))];
+    if (sources.length <= 1) {
+      const src = sources[0] || '';
+      items += '<div onclick="importAllUsb(\'' + tid + '\',\'' + src.replace(/'/g, "\\'") + '\')">' + t('toolbar.import_all', 'Import All to System') + '</div>';
+    } else {
+      sources.forEach(src => {
+        const jsrc = src.replace(/'/g, "\\'");
+        items += '<div onclick="importAllUsb(\'' + tid + '\',\'' + jsrc + '\')">Import All from ' + esc(profileLabel(src)) + '</div>';
+      });
+    }
   } else {
     items += '<div onclick="showExportModal(\'' + tid + '\',false)">' + t('toolbar.export_all', 'Export All Saves') + '</div>';
     items += '<div onclick="showExportModal(\'' + tid + '\',true)">' + t('toolbar.export_decrypted', 'Export All Decrypted') + '</div>';
@@ -3659,10 +3677,13 @@ async function importSingleUsb(idx) {
   bsy = false;
 }
 
-async function importAllUsb(titleId) {
+async function importAllUsb(titleId, sourceUid) {
   closeCtxMenu();
   if (bsy) return;
-  const usbSaves = S.map((s, i) => ({s, i})).filter(x => x.s.usb && x.s.title_id === titleId);
+  const hasSource = typeof sourceUid === 'string';
+  const usbSaves = S.map((s, i) => ({s, i})).filter(x =>
+    x.s.usb && x.s.title_id === titleId &&
+    (!hasSource || (x.s.uid || '') === sourceUid));
   if (usbSaves.length === 0) { log('No USB saves found for ' + titleId, 'err'); return; }
   const existingAny = usbSaves.some(x => S.some((s2, j) => j !== x.i && !s2.usb && s2.title_id === x.s.title_id && s2.save_name === x.s.save_name));
   const msg = t('confirm.import_all', 'Import {count} save(s) for {title} to system?', {count: usbSaves.length, title: esc(titleId)})
