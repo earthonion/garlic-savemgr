@@ -160,6 +160,8 @@ window.GARLIC_I18N['zh-CN'] = {
     'editor.discard_changes': '有未保存的更改，是否放弃？',
     'confirm.overwrite_save': '将要覆盖现有存档，确定继续吗？',
     'confirm.delete_title': '删除 {title} 的全部存档？此操作无法撤回。',
+    'confirm.delete_title_usb': '从 USB 删除 {title} 的全部存档？主机上的存档不受影响。此操作无法撤回。',
+    'confirm.delete_title_system': '从主机删除 {title} 的全部存档？USB 上的存档不受影响。此操作无法撤回。',
     'confirm.import_all': '将 {title} 的 {count} 个存档导入系统？',
     'confirm.some_overwritten': '部分存档已存在，将被覆盖。',
     'confirm.delete_save': '删除 {save}？此操作无法撤销。',

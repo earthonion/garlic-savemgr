@@ -622,3 +622,23 @@ test('USB saves show source profile labels and import all stays within one profi
     { idx: '0', uid: 'aabbccdd' },
   ]);
 });
+
+for (const usb of [true, false]) {
+  test(`Delete All Saves on a ${usb ? 'USB' : 'console'} title only targets ${usb ? 'USB' : 'console'} saves`, async ({ page }) => {
+    const requests = [];
+    await openApp(page, {
+      '/api/delete_title': (route, url) => {
+        requests.push(url.search);
+        return json(route, { ok: true, deleted: 1 });
+      },
+    });
+    await page.evaluate(isUsb => {
+      showTitleMenu({ preventDefault() {}, clientX: 10, clientY: 10 }, 'PPSA25642', isUsb);
+    }, usb);
+    await page.locator('#ctxmenu .ctx-del').click();
+    await expect(page.locator('#confirmModal')).toContainText(usb ? 'from the USB drive' : 'from the console');
+    await page.locator('#cmYes').click();
+    await expect(page.locator('#log')).toContainText('Deleted 1 ' + (usb ? 'USB' : 'console') + ' save(s) for PPSA25642');
+    expect(requests).toEqual([usb ? '?id=PPSA25642&uid=18c60ea3&usb=1' : '?id=PPSA25642&uid=18c60ea3']);
+  });
+}
