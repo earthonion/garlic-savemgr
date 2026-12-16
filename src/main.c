@@ -9875,15 +9875,20 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          return;
      }
 
-     /* GET /api/delete_title?id=<title_id> -> delete all saves for a title from disk and DB */
+     /* GET /api/delete_title?id=<title_id>&uid=<uid>[&usb=1] -> delete all saves for a title.
+      * Without usb=1 only the selected profile's system saves are deleted (disk + DB);
+      * with usb=1 only the title's saves on USB drives are deleted. */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/delete_title", 17) == 0) {
          char tid[64] = {0};
          char uid[16] = {0};
+         char usb_s[8] = {0};
          url_query_param(url, "id", tid, sizeof(tid));
          url_query_param(url, "uid", uid, sizeof(uid));
+         url_query_param(url, "usb", usb_s, sizeof(usb_s));
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
          if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
          if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
+         int usb_mode = strcmp(usb_s, "1") == 0;
 
          scan_saves();
          pid_t rpid = getpid();
@@ -9895,6 +9900,58 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          typedef struct { char uid[16]; int is_ps4; } uid_entry_t;
          uid_entry_t uids[32];
          int nuid = 0;
+
+         if (usb_mode) {
+             int failed = 0;
+             for (int i = 0; i < g_save_count; i++) {
+                 save_entry_t *s = &g_saves[i];
+                 if (!s->is_usb || strcmp(s->title_id, tid) != 0) continue;
+
+                 /* USB saves are either encrypted images or decrypted folders. */
+                 struct stat st;
+                 int rc = -1;
+                 if (stat(s->path, &st) == 0) {
+                     if (S_ISDIR(st.st_mode)) {
+                         delete_recursive(s->path);
+                         rc = rmdir(s->path);
+                     } else {
+                         rc = unlink(s->path);
+                     }
+                 }
+                 if (rc != 0) {
+                     printf("[GarlicMgr] delete usb failed: %s\n", s->path);
+                     failed++;
+                     continue;
+                 }
+                 printf("[GarlicMgr] delete usb: %s\n", s->path);
+
+                 /* Delete .bin companion for PS4 */
+                 if (s->is_ps4 && strncmp(s->save_name, "sdimg_", 6) == 0) {
+                     char dir[MAX_PATH_LEN];
+                     strncpy(dir, s->path, sizeof(dir) - 1);
+                     dir[sizeof(dir) - 1] = 0;
+                     char *sl = strrchr(dir, '/');
+                     if (sl) *(sl + 1) = 0;
+                     char bin_path[MAX_PATH_LEN];
+                     snprintf(bin_path, sizeof(bin_path), "%s%s.bin", dir, s->save_name + 6);
+                     unlink(bin_path);
+                 }
+
+                 /* Remove the title dir on this drive if now empty */
+                 char title_dir[MAX_PATH_LEN];
+                 strncpy(title_dir, s->path, sizeof(title_dir) - 1);
+                 title_dir[sizeof(title_dir) - 1] = 0;
+                 char *sl = strrchr(title_dir, '/');
+                 if (sl) *sl = 0;
+                 rmdir(title_dir); /* only succeeds if empty */
+                 deleted++;
+             }
+
+             char json[128];
+             snprintf(json, sizeof(json), "{\"ok\":true,\"deleted\":%d,\"failed\":%d}", deleted, failed);
+             http_json(sock, json);
+             return;
+         }
 
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
