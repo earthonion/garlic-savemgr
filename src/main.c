@@ -31,6 +31,7 @@
 
  #include <ps5/kernel.h>
  #include "sqlite3.h"
+ #include "url_query.h"
  #include "CMP/ps5param.h"
  #include "CMP/pfs_rebuild.h"
  #include "CMP/lifecycle.h"
@@ -924,47 +925,6 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
      if (remote && remote[0])
          snprintf(g_cloud_state.last_remote, sizeof(g_cloud_state.last_remote), "%s", remote);
      pthread_mutex_unlock(&g_cloud_mtx);
- }
-
- static void url_param_decode(const char *src, char *dst, size_t dst_sz) {
-     size_t n = 0;
-     if (!dst_sz) return;
-     while (src && *src && *src != '&' && n + 1 < dst_sz) {
-         if (*src == '%' && src[1] && src[2]) {
-             char hex[3] = {src[1], src[2], 0};
-             dst[n++] = (char)strtol(hex, NULL, 16);
-             src += 3;
-         } else if (*src == '+') {
-             dst[n++] = ' ';
-             src++;
-         } else {
-             dst[n++] = *src++;
-         }
-     }
-     dst[n] = 0;
- }
-
- /* Exact query parameter lookup: never match "id" inside "uid". */
- static int url_query_param(const char *url, const char *key, char *dst, size_t dst_sz) {
-     if (!url || !key || !dst || !dst_sz) return -1;
-     dst[0] = 0;
-     const char *p = strchr(url, '?');
-     if (!p) return -1;
-     size_t keylen = strlen(key);
-     for (p++; *p; ) {
-         const char *end = strchr(p, '&');
-         if (!end) end = p + strlen(p);
-         const char *eq = memchr(p, '=', (size_t)(end - p));
-         const char *name_end = eq ? eq : end;
-         if ((size_t)(name_end - p) == keylen && strncmp(p, key, keylen) == 0) {
-             if (!eq) { dst[0] = 0; return 0; }
-             url_param_decode(eq + 1, dst, dst_sz);
-             return 0;
-         }
-         if (!*end) break;
-         p = end + 1;
-     }
-     return -1;
  }
 
  static int valid_uid_hex(const char *uid) {
@@ -3698,11 +3658,14 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          snprintf(err, err_sz, "Cannot read save file");
          return -1;
      }
-     char stamp[32], safe_save[128];
+     char stamp[32], safe_save[128], safe_uid[32];
      cloud_timestamp(stamp, sizeof(stamp));
      snprintf(safe_save, sizeof(safe_save), "%s", s->save_name);
      sanitize_filename(safe_save);
-     snprintf(filename, filename_sz, "%s_%s_%s_enc.zip", stamp, s->title_id, safe_save);
+     snprintf(safe_uid, sizeof(safe_uid), "%s", s->user_id);
+     sanitize_filename(safe_uid);
+     snprintf(filename, filename_sz, "%s_%s_%s_%s_enc.zip",
+              stamp, s->title_id, safe_uid, safe_save);
      sanitize_filename(filename);
      return cloud_zip_files_to_memory(files, nfiles, iobuf, out, err, err_sz);
  }
@@ -3721,7 +3684,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      }
      char stamp[32];
      cloud_timestamp(stamp, sizeof(stamp));
-     snprintf(filename, filename_sz, "%s_%s_all_enc.zip", stamp, title_id);
+     snprintf(filename, filename_sz, "%s_%s_%s_enc.zip", stamp, title_id, user_id);
      sanitize_filename(filename);
      int ret = cloud_zip_files_to_memory(zfiles, nfiles, iobuf, out, err, err_sz);
      cloud_free_title_files(names, allocs, nfiles, nallocs, zfiles);
@@ -3933,7 +3896,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                      pthread_mutex_lock(&g_mtx);
                      if(garlic_lifecycle_stopping()){pthread_mutex_unlock(&g_mtx);break;}
                      scan_saves();
-                     if (have_uid) auto_snapshot_title_locked(running, running_uid);
+                     /* Late uid discovery must not move the baseline past earlier saves. */
+                     if (new_run && have_uid) auto_snapshot_title_locked(running, running_uid);
                      pthread_mutex_unlock(&g_mtx);
                      if (new_run) {
                          snprintf(last_running, sizeof(last_running), "%s", running);
@@ -4041,8 +4005,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                  cloud_timestamp(stamp, sizeof(stamp));
                  cloud_remote_dir(&cfg, job->title_id, job->user_id,
                                   remote_dir, sizeof(remote_dir));
-                 snprintf(remote_name, sizeof(remote_name), "%s_%s_all_%s.zip", stamp, job->title_id,
-                          decrypted_auto ? "dec" : "enc");
+                 snprintf(remote_name, sizeof(remote_name), "%s_%s_%s_%s.zip",
+                          stamp, job->title_id, job->user_id, decrypted_auto ? "dec" : "enc");
                  sanitize_filename(remote_name);
                  snprintf(remote_full, sizeof(remote_full), "%s/%s", remote_dir, remote_name);
                  cloud_set_progress(25, remote_full);
@@ -4081,13 +4045,15 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          } else if (!cloud_title_is_watched(&cfg, s->title_id)) {
              snprintf(err, sizeof(err), "Title %s is not in watch_titles", s->title_id);
          } else if (cloud_build_single_files(&job->save, files, file_names, bin_path, &nfiles) == 0) {
-             char stamp[32], safe_save[128];
+             char stamp[32], safe_save[128], safe_uid[32];
              cloud_timestamp(stamp, sizeof(stamp));
              snprintf(safe_save, sizeof(safe_save), "%s", s->save_name);
              sanitize_filename(safe_save);
+             snprintf(safe_uid, sizeof(safe_uid), "%s", s->user_id);
+             sanitize_filename(safe_uid);
              cloud_remote_dir(&cfg, s->title_id, s->user_id, remote_dir, sizeof(remote_dir));
-             snprintf(remote_name, sizeof(remote_name), "%s_%s_%s_enc.zip",
-                      stamp, s->title_id, safe_save);
+             snprintf(remote_name, sizeof(remote_name), "%s_%s_%s_%s_enc.zip",
+                      stamp, s->title_id, safe_uid, safe_save);
              sanitize_filename(remote_name);
              snprintf(remote_full, sizeof(remote_full), "%s/%s", remote_dir, remote_name);
              cloud_set_progress(25, remote_full);
@@ -6350,6 +6316,12 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              http_json(sock, "{\"error\":\"Invalid index\"}"); return;
          }
          save_entry_t *s = &g_saves[idx];
+         if (s->is_usb) {
+             http_json(sock, "{\"error\":\"Cannot dump a USB save to USB\"}"); return;
+         }
+         if (!s->user_id[0]) {
+             http_json(sock, "{\"error\":\"Missing profile for save\"}"); return;
+         }
          pid_t rpid = getpid();
          kernel_set_ucred_uid(rpid, 0);
          kernel_set_ucred_authid(rpid, 0x4800000000000010ULL);
@@ -6371,7 +6343,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          snprintf(tmp, sizeof(tmp), "%s/PS5", usb_base); mkdir(tmp, 0777);
          snprintf(tmp, sizeof(tmp), "%s/PS5/SAVEDATA", usb_base); mkdir(tmp, 0777);
          snprintf(tmp, sizeof(tmp), "%s/PS5/SAVEDATA/GARLIC", usb_base); mkdir(tmp, 0777);
-         const char *dump_uid = s->user_id[0] ? s->user_id : "all";
+         const char *dump_uid = s->user_id;
          char prof_dir[MAX_PATH_LEN];
          snprintf(prof_dir, sizeof(prof_dir), "%s/PS5/SAVEDATA/GARLIC/%s", usb_base, dump_uid);
          mkdir(prof_dir, 0777);
@@ -9416,7 +9388,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          }
 
          char zip_name[128];
-         snprintf(zip_name, sizeof(zip_name), "%s_saves.zip", tid);
+         snprintf(zip_name, sizeof(zip_name), "%s_%s_saves.zip", tid, uid);
          char hdr[512];
          int hlen = snprintf(hdr, sizeof(hdr),
              "HTTP/1.1 200 OK\r\n"
@@ -9641,7 +9613,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
 
          /* Stream the combined zip */
          char zip_name[128];
-         snprintf(zip_name, sizeof(zip_name), "%s_saves_dec.zip", tid);
+         snprintf(zip_name, sizeof(zip_name), "%s_%s_saves_dec.zip", tid, uid);
          char hdr[512];
          int hlen = snprintf(hdr, sizeof(hdr),
              "HTTP/1.1 200 OK\r\n"

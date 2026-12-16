@@ -514,8 +514,14 @@ test('title backup, export, dump and delete actions use the selected console use
       { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: 'aabbccdd', type: 'ps5', usb: false },
     ];
     window.__titleUrls = [];
-    globalThis.dl = () => {};
-    globalThis.googleDriveBackup = async url => { window.__titleUrls.push(url); return false; };
+    window.__driveNames = [];
+    window.__dlNames = [];
+    globalThis.dl = (blob, name) => { window.__dlNames.push(name); };
+    globalThis.googleDriveBackup = async (url, name) => {
+      window.__titleUrls.push(url);
+      window.__driveNames.push(name);
+      return false;
+    };
     globalThis.startCloudPoll = () => {};
     globalThis.waitCloudUploadDone = async () => ({ last_ok: true });
     globalThis.showConfirmModal = async () => true;
@@ -539,6 +545,12 @@ test('title backup, export, dump and delete actions use the selected console use
     const u = new URL(raw, location.origin);
     return { path: u.pathname, id: u.searchParams.get('id'), uid: u.searchParams.get('uid') };
   }));
+  expect(await page.evaluate(() => window.__driveNames)).toEqual([
+    'PPSA00001_aabbccdd_enc.zip', 'PPSA00001_aabbccdd_enc.zip',
+  ]);
+  expect(await page.evaluate(() => window.__dlNames)).toEqual([
+    'PPSA00001_aabbccdd_saves.zip', 'PPSA00001_aabbccdd_saves_dec.zip',
+  ]);
   const all = calls.concat(driveUrls).filter(x => x.path !== '/api/settings/cloud');
   expect(all.map(x => x.path).sort()).toEqual([
     '/api/cloud/package_title', '/api/cloud/package_title',
@@ -592,7 +604,14 @@ test('USB saves show source profile labels and import all stays within one profi
   expect(menuText).toContain('Import All from user2 (aabbccdd)');
   expect(menuText).toContain('Import All from profile unknown');
 
+  await page.evaluate(() => {
+    S = [window.__usbSaves[1]];
+    showTitleMenu({ preventDefault() {}, clientX: 10, clientY: 10 }, 'PPSA00001', true);
+  });
+  expect(await page.locator('#ctxmenu').innerText()).toContain('Import All from user1 (18c60ea3)');
+
   await page.evaluate(async () => {
+    S = window.__usbSaves;
     globalThis.showConfirmModal = async () => true;
     await importAllUsb('PPSA00001', 'aabbccdd');
     S = window.__usbSaves;
