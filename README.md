@@ -126,14 +126,16 @@ The manual API endpoints are:
 - `POST /api/settings/cloud`
 - `GET /api/cloud/status`
 - `GET /api/cloud/upload?idx=N&mode=enc`
-- `GET /api/cloud/upload_title?id=<title_id>&mode=enc`
+- `GET /api/cloud/upload_title?id=<title_id>&uid=<uid>&mode=enc`
 - `GET /api/cloud/package?idx=N`
-- `GET /api/cloud/package_title?id=<title_id>`
+- `GET /api/cloud/package_title?id=<title_id>&uid=<uid>`
 - `GET /api/cloud/auto_status`
 - `POST /api/cloud/auto_scan`
 - `GET /api/cloud/queue`
 - `GET /api/cloud/queue_download?id=<queue_id>`
 - `POST /api/cloud/queue_done?id=<queue_id>`
+
+Title-scoped endpoints (`export_title`, `export_title_dec`, `dump_title_usb`, `dump_title_dec_usb`, `delete_title`, `cloud/package_title`, `cloud/upload_title`) require `uid=<console-user-id>`; requests without it are rejected.
 
 If `watch_titles` is non-empty, manual cloud uploads are limited to those title IDs. FTP `use_tls` still fails with a clear error instead of silently downgrading.
 
