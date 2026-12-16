@@ -9368,6 +9368,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          int nfiles = 0, nallocs = 0;
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
+             if (g_saves[i].is_usb) continue;
              if (uid[0] && strcmp(g_saves[i].user_id, uid) != 0) continue;
              struct stat fst;
              if (stat(g_saves[i].path, &fst) < 0) continue;
@@ -9439,7 +9440,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          int *indices = malloc(g_save_count * sizeof(int));
          int nidx = 0;
          for (int i = 0; i < g_save_count; i++)
-             if (strcmp(g_saves[i].title_id, tid) == 0 &&
+             if (!g_saves[i].is_usb && strcmp(g_saves[i].title_id, tid) == 0 &&
                  (!uid[0] || strcmp(g_saves[i].user_id, uid) == 0))
                  indices[nidx++] = i;
 
@@ -9887,6 +9888,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          int copied = 0, failed = 0;
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
+             if (g_saves[i].is_usb) continue;
              if (uid[0] && strcmp(g_saves[i].user_id, uid) != 0) continue;
              char dst[MAX_PATH_LEN];
              snprintf(dst, sizeof(dst), "%s/%s", title_dir, g_saves[i].save_name);
@@ -9951,6 +9953,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          int copied = 0, failed = 0;
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
+             if (g_saves[i].is_usb) continue;
              if (uid[0] && strcmp(g_saves[i].user_id, uid) != 0) continue;
 
              if (g_mounted) unmount_save();
