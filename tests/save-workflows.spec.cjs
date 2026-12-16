@@ -481,3 +481,74 @@ test('decrypted automatic-backup setting defaults off and survives save', async 
   await expect.poll(() => saved && saved.auto_backup.decrypted).toBe(true);
   await expect(toggle).toBeChecked();
 });
+
+test('title backup, export, dump and delete actions use the selected console user', async ({ page }) => {
+  const calls = [];
+  const capture = (route, url, body) => {
+    calls.push({
+      path: url.pathname, id: url.searchParams.get('id'),
+      uid: url.searchParams.get('uid'), usb: url.searchParams.get('usb'),
+    });
+    return json(route, body);
+  };
+  const zipCall = (route, url) => {
+    calls.push({ path: url.pathname, id: url.searchParams.get('id'), uid: url.searchParams.get('uid') });
+    return route.fulfill({
+      contentType: 'application/zip', body: storedZip([['x.txt', 'x']]),
+    });
+  };
+  await openApp(page, {
+    '/api/settings/cloud': (route, url) => capture(route, url, { config: { provider: 'ftp' } }),
+    '/api/dump_title_usb': (route, url) => capture(route, url, { ok: true, copied: 1, path: '/mnt/usb0' }),
+    '/api/dump_title_dec_usb': (route, url) => capture(route, url, { ok: true, copied: 1, path: '/mnt/usb0' }),
+    '/api/export_title': zipCall,
+    '/api/export_title_dec': zipCall,
+    '/api/delete_title': (route, url) => capture(route, url, { ok: true, deleted: 1 }),
+    '/api/cloud/upload_title': (route, url) => capture(route, url, { ok: true }),
+  });
+  await page.evaluate(() => {
+    users = [{ id: '18c60ea3', name: 'user1' }, { id: 'aabbccdd', name: 'user2' }];
+    selectUser('aabbccdd');
+    S = [
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '18c60ea3', type: 'ps5', usb: false },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: 'aabbccdd', type: 'ps5', usb: false },
+    ];
+    window.__titleUrls = [];
+    globalThis.dl = () => {};
+    globalThis.googleDriveBackup = async url => { window.__titleUrls.push(url); return false; };
+    globalThis.startCloudPoll = () => {};
+    globalThis.waitCloudUploadDone = async () => ({ last_ok: true });
+    globalThis.showConfirmModal = async () => true;
+  });
+  await page.evaluate(async () => {
+    await dumpTitleUsb('PPSA00001', 0, false);
+    await dumpTitleUsb('PPSA00001', 0, true);
+    S = [
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '18c60ea3', type: 'ps5', usb: false },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: 'aabbccdd', type: 'ps5', usb: false },
+    ];
+    await dumpAllUsb(0);
+    await bulkExportTitle('PPSA00001', false);
+    await bulkExportTitle('PPSA00001', true);
+    await deleteTitle('PPSA00001');
+    await cloudBackupTitle('PPSA00001');
+    cloudBusy = false;
+    await bulkCloudBackupTitle('PPSA00001');
+  });
+  const driveUrls = await page.evaluate(() => window.__titleUrls.map(raw => {
+    const u = new URL(raw, location.origin);
+    return { path: u.pathname, id: u.searchParams.get('id'), uid: u.searchParams.get('uid') };
+  }));
+  const all = calls.concat(driveUrls).filter(x => x.path !== '/api/settings/cloud');
+  expect(all.map(x => x.path).sort()).toEqual([
+    '/api/cloud/package_title', '/api/cloud/package_title',
+    '/api/cloud/upload_title', '/api/cloud/upload_title',
+    '/api/delete_title',
+    '/api/dump_title_dec_usb', '/api/dump_title_usb', '/api/dump_title_usb',
+    '/api/export_title', '/api/export_title_dec',
+  ].sort());
+  for (const call of all) {
+    expect(call.id).toBe('PPSA00001');
+    expect(call.uid).toBe('aabbccdd');
+  }
+});
