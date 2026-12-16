@@ -552,3 +552,54 @@ test('title backup, export, dump and delete actions use the selected console use
     expect(call.uid).toBe('aabbccdd');
   }
 });
+
+test('USB saves show source profile labels and import all stays within one profile', async ({ page }) => {
+  const imports = [];
+  await openApp(page, {
+    '/api/import_usb_save': (route, url) => {
+      imports.push({ idx: url.searchParams.get('idx'), uid: url.searchParams.get('uid') });
+      return json(route, { ok: true, title_id: 'PPSA00001', dir_name: 'X' });
+    },
+  });
+  await page.evaluate(() => {
+    users = [{ id: '18c60ea3', name: 'user1' }, { id: 'aabbccdd', name: 'user2' }];
+    curUid = 'aabbccdd';
+    $('curuser').removeAttribute('data-i18n');
+    $('curuser').textContent = 'user2';
+    window.__usbSaves = [
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '', type: 'ps5', usb: true, backup: false,
+        path: '/mnt/usb0/PS5/SAVEDATA/GARLIC/PPSA00001/sdimg_X' },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '18c60ea3', type: 'ps5', usb: true, backup: false,
+        path: '/mnt/usb0/PS5/SAVEDATA/GARLIC/18c60ea3/PPSA00001/sdimg_X' },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: 'aabbccdd', type: 'ps5', usb: true, backup: false,
+        path: '/mnt/usb0/PS5/SAVEDATA/GARLIC/aabbccdd/PPSA00001/sdimg_X' },
+    ];
+    S = window.__usbSaves;
+    usbDrawerOpen = true;
+    exG.add('usb:PPSA00001');
+    renderL();
+  });
+  const list = page.locator('#svs');
+  await expect(list).toContainText('profile unknown');
+  await expect(list).toContainText('user1 (18c60ea3)');
+  await expect(list).toContainText('user2 (aabbccdd)');
+
+  await page.evaluate(() => {
+    showTitleMenu({ preventDefault() {}, clientX: 10, clientY: 10 }, 'PPSA00001', true);
+  });
+  const menuText = await page.locator('#ctxmenu').innerText();
+  expect(menuText).toContain('Import All from user1 (18c60ea3)');
+  expect(menuText).toContain('Import All from user2 (aabbccdd)');
+  expect(menuText).toContain('Import All from profile unknown');
+
+  await page.evaluate(async () => {
+    globalThis.showConfirmModal = async () => true;
+    await importAllUsb('PPSA00001', 'aabbccdd');
+    S = window.__usbSaves;
+    await importAllUsb('PPSA00001', '');
+  });
+  expect(imports).toEqual([
+    { idx: '2', uid: 'aabbccdd' },
+    { idx: '0', uid: 'aabbccdd' },
+  ]);
+});
