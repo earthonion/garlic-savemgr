@@ -392,3 +392,164 @@ test('decrypted folder import passes SFO geometry into PFS creation', async ({ p
   expect(uploads).toEqual(['sce_sys/param.sfo', 'sce_sys/keystone', 'ue4savegame.dpx.sav']);
   await expect(page.locator('#log')).toContainText('Import complete: PPSA25642/AchievementsSaveData (new)');
 });
+
+test('title backup, export, dump and delete actions use the selected console user', async ({ page }) => {
+  const calls = [];
+  const capture = (route, url, body) => {
+    calls.push({
+      path: url.pathname, id: url.searchParams.get('id'),
+      uid: url.searchParams.get('uid'), usb: url.searchParams.get('usb'),
+    });
+    return json(route, body);
+  };
+  const zipCall = (route, url) => {
+    calls.push({ path: url.pathname, id: url.searchParams.get('id'), uid: url.searchParams.get('uid') });
+    return route.fulfill({
+      contentType: 'application/zip', body: storedZip([['x.txt', 'x']]),
+    });
+  };
+  await openApp(page, {
+    '/api/settings/cloud': (route, url) => capture(route, url, { config: { provider: 'ftp' } }),
+    '/api/dump_title_usb': (route, url) => capture(route, url, { ok: true, copied: 1, path: '/mnt/usb0' }),
+    '/api/dump_title_dec_usb': (route, url) => capture(route, url, { ok: true, copied: 1, path: '/mnt/usb0' }),
+    '/api/export_title': zipCall,
+    '/api/export_title_dec': zipCall,
+    '/api/delete_title': (route, url) => capture(route, url, { ok: true, deleted: 1 }),
+    '/api/cloud/upload_title': (route, url) => capture(route, url, { ok: true }),
+  });
+  await page.evaluate(() => {
+    users = [{ id: '18c60ea3', name: 'user1' }, { id: 'aabbccdd', name: 'user2' }];
+    selectUser('aabbccdd');
+    S = [
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '18c60ea3', type: 'ps5', usb: false },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: 'aabbccdd', type: 'ps5', usb: false },
+    ];
+    window.__titleUrls = [];
+    window.__driveNames = [];
+    window.__dlNames = [];
+    globalThis.dl = (blob, name) => { window.__dlNames.push(name); };
+    globalThis.googleDriveBackup = async (url, name) => {
+      window.__titleUrls.push(url);
+      window.__driveNames.push(name);
+      return false;
+    };
+    globalThis.startCloudPoll = () => {};
+    globalThis.waitCloudUploadDone = async () => ({ last_ok: true });
+    globalThis.showConfirmModal = async () => true;
+  });
+  await page.evaluate(async () => {
+    await dumpTitleUsb('PPSA00001', 0, false);
+    await dumpTitleUsb('PPSA00001', 0, true);
+    S = [
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '18c60ea3', type: 'ps5', usb: false },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: 'aabbccdd', type: 'ps5', usb: false },
+    ];
+    await dumpAllUsb(0);
+    await bulkExportTitle('PPSA00001', false);
+    await bulkExportTitle('PPSA00001', true);
+    await deleteTitle('PPSA00001');
+    await cloudBackupTitle('PPSA00001');
+    cloudBusy = false;
+    await bulkCloudBackupTitle('PPSA00001');
+  });
+  const driveUrls = await page.evaluate(() => window.__titleUrls.map(raw => {
+    const u = new URL(raw, location.origin);
+    return { path: u.pathname, id: u.searchParams.get('id'), uid: u.searchParams.get('uid') };
+  }));
+  expect(await page.evaluate(() => window.__driveNames)).toEqual([
+    'PPSA00001_aabbccdd_enc.zip', 'PPSA00001_aabbccdd_enc.zip',
+  ]);
+  expect(await page.evaluate(() => window.__dlNames)).toEqual([
+    'PPSA00001_aabbccdd_saves.zip', 'PPSA00001_aabbccdd_saves_dec.zip',
+  ]);
+  const all = calls.concat(driveUrls).filter(x => x.path !== '/api/settings/cloud');
+  expect(all.map(x => x.path).sort()).toEqual([
+    '/api/cloud/package_title', '/api/cloud/package_title',
+    '/api/cloud/upload_title', '/api/cloud/upload_title',
+    '/api/delete_title',
+    '/api/dump_title_dec_usb', '/api/dump_title_usb', '/api/dump_title_usb',
+    '/api/export_title', '/api/export_title_dec',
+  ].sort());
+  for (const call of all) {
+    expect(call.id).toBe('PPSA00001');
+    expect(call.uid).toBe('aabbccdd');
+  }
+});
+
+test('USB saves show source profile labels and import all stays within one profile', async ({ page }) => {
+  const imports = [];
+  await openApp(page, {
+    '/api/import_usb_save': (route, url) => {
+      imports.push({ idx: url.searchParams.get('idx'), uid: url.searchParams.get('uid') });
+      return json(route, { ok: true, title_id: 'PPSA00001', dir_name: 'X' });
+    },
+  });
+  await page.evaluate(() => {
+    users = [{ id: '18c60ea3', name: 'user1' }, { id: 'aabbccdd', name: 'user2' }];
+    curUid = 'aabbccdd';
+    $('curuser').removeAttribute('data-i18n');
+    $('curuser').textContent = 'user2';
+    window.__usbSaves = [
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '', type: 'ps5', usb: true, backup: false,
+        path: '/mnt/usb0/PS5/SAVEDATA/GARLIC/PPSA00001/sdimg_X' },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: '18c60ea3', type: 'ps5', usb: true, backup: false,
+        path: '/mnt/usb0/PS5/SAVEDATA/GARLIC/18c60ea3/PPSA00001/sdimg_X' },
+      { title_id: 'PPSA00001', save_name: 'sdimg_X', uid: 'aabbccdd', type: 'ps5', usb: true, backup: false,
+        path: '/mnt/usb0/PS5/SAVEDATA/GARLIC/aabbccdd/PPSA00001/sdimg_X' },
+    ];
+    S = window.__usbSaves;
+    usbDrawerOpen = true;
+    exG.add('usb:PPSA00001');
+    renderL();
+  });
+  const list = page.locator('#svs');
+  await expect(list).toContainText('profile unknown');
+  await expect(list).toContainText('user1 (18c60ea3)');
+  await expect(list).toContainText('user2 (aabbccdd)');
+
+  await page.evaluate(() => {
+    showTitleMenu({ preventDefault() {}, clientX: 10, clientY: 10 }, 'PPSA00001', true);
+  });
+  const menuText = await page.locator('#ctxmenu').innerText();
+  expect(menuText).toContain('Import All from user1 (18c60ea3)');
+  expect(menuText).toContain('Import All from user2 (aabbccdd)');
+  expect(menuText).toContain('Import All from profile unknown');
+
+  await page.evaluate(() => {
+    S = [window.__usbSaves[1]];
+    showTitleMenu({ preventDefault() {}, clientX: 10, clientY: 10 }, 'PPSA00001', true);
+  });
+  expect(await page.locator('#ctxmenu').innerText()).toContain('Import All from user1 (18c60ea3)');
+
+  await page.evaluate(async () => {
+    S = window.__usbSaves;
+    globalThis.showConfirmModal = async () => true;
+    await importAllUsb('PPSA00001', 'aabbccdd');
+    S = window.__usbSaves;
+    await importAllUsb('PPSA00001', '');
+  });
+  expect(imports).toEqual([
+    { idx: '2', uid: 'aabbccdd' },
+    { idx: '0', uid: 'aabbccdd' },
+  ]);
+});
+
+for (const usb of [true, false]) {
+  test(`Delete All Saves on a ${usb ? 'USB' : 'console'} title only targets ${usb ? 'USB' : 'console'} saves`, async ({ page }) => {
+    const requests = [];
+    await openApp(page, {
+      '/api/delete_title': (route, url) => {
+        requests.push(url.search);
+        return json(route, { ok: true, deleted: 1 });
+      },
+    });
+    await page.evaluate(isUsb => {
+      showTitleMenu({ preventDefault() {}, clientX: 10, clientY: 10 }, 'PPSA25642', isUsb);
+    }, usb);
+    await page.locator('#ctxmenu .ctx-del').click();
+    await expect(page.locator('#confirmModal')).toContainText(usb ? 'from the USB drive' : 'from the console');
+    await page.locator('#cmYes').click();
+    await expect(page.locator('#log')).toContainText('Deleted 1 ' + (usb ? 'USB' : 'console') + ' save(s) for PPSA25642');
+    expect(requests).toEqual([usb ? '?id=PPSA25642&uid=18c60ea3&usb=1' : '?id=PPSA25642&uid=18c60ea3']);
+  });
+}
