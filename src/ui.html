@@ -3462,9 +3462,8 @@ function showTitleMenu(e, titleId, isUsb) {
   if (isUsb) {
     const usbSaves = S.map((s, i) => ({s, i})).filter(x => x.s.usb && x.s.title_id === titleId);
     const sources = [...new Set(usbSaves.map(x => x.s.uid || ''))];
-    if (sources.length <= 1) {
-      const src = sources[0] || '';
-      items += '<div onclick="importAllUsb(\'' + tid + '\',\'' + src.replace(/'/g, "\\'") + '\')">' + t('toolbar.import_all', 'Import All to System') + '</div>';
+    if (!sources.length) {
+      items += '<div onclick="importAllUsb(\'' + tid + '\')">' + t('toolbar.import_all', 'Import All to System') + '</div>';
     } else {
       sources.forEach(src => {
         const jsrc = src.replace(/'/g, "\\'");
@@ -4712,7 +4711,7 @@ async function cloudBackupSave(idx) {
     }
     const cfg = await loadCloudConfigForAction();
     const handled = await googleDriveBackup('/api/cloud/package?idx=' + idx,
-      s.title_id + '_' + s.save_name + '_enc.zip',
+      s.title_id + '_' + s.uid + '_' + s.save_name + '_enc.zip',
       s.title_id + '/' + s.save_name);
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
@@ -4742,7 +4741,7 @@ async function cloudBackupTitle(titleId) {
     }
     const cfg = await loadCloudConfigForAction();
     const handled = await googleDriveBackup('/api/cloud/package_title?id=' + encodeURIComponent(titleId) + '&uid=' + encodeURIComponent(curUid),
-      titleId + '_all_enc.zip',
+      titleId + '_' + curUid + '_enc.zip',
       'all saves in ' + titleId);
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
@@ -4860,7 +4859,7 @@ async function bulkExportTitle(titleId, decrypted) {
   }
   if (!r.ok) throw new Error('Export failed: HTTP ' + r.status);
   const b = await r.blob();
-  const fallback = titleId + (decrypted ? '_dec_all.zip' : '_all.zip');
+  const fallback = titleId + '_' + curUid + (decrypted ? '_saves_dec.zip' : '_saves.zip');
   const fn = filenameFromDisposition(r.headers.get('Content-Disposition'), fallback);
   dl(b, fn);
   log('Downloaded ' + titleId + ' (' + fmtB(b.size) + ')', 'ok');
@@ -4894,7 +4893,7 @@ function waitCloudUploadDone() {
 async function bulkCloudBackupTitle(titleId) {
   await unmountIfNeeded();
   const handled = await googleDriveBackup('/api/cloud/package_title?id=' + encodeURIComponent(titleId) + '&uid=' + encodeURIComponent(curUid),
-    titleId + '_all_enc.zip',
+    titleId + '_' + curUid + '_enc.zip',
     'all saves in ' + titleId);
   if (handled) return;
   cloudBusy = true;

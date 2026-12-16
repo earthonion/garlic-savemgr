@@ -95,7 +95,7 @@ The legacy top-level `provider` field still works, but `backup_targets` can enab
 
 ### Backup retention (`keep_last`)
 
-Every backup writes a new timestamped ZIP (`<target>/<TitleID>/<user|all>/<YYYYMMDD-HHMMSS>_<rest>.zip`), so old backups pile up. Set `backup_targets.keep_last` (Settings -> Backup Destinations -> "Keep last N backups per title") to limit this:
+Every backup writes a new timestamped, profile-tagged ZIP (`<target>/<TitleID>/<uid>/<YYYYMMDD-HHMMSS>_<TitleID>_<uid>_<rest>.zip`), so old backups pile up. Set `backup_targets.keep_last` (Settings -> Backup Destinations -> "Keep last N backups per title") to limit this:
 
 - `0` (default): keep everything, same as before.
 - `N` (1-1000): after a ZIP is written successfully to the `local` or `usb` target, only the N newest ZIPs of the same series stay in that folder; older ones are deleted and each deletion is logged.
