@@ -953,7 +953,7 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
  }
 
  static int valid_uid_hex(const char *uid) {
-     if (!uid || !uid[0]) return 1;
+     if (!uid || !uid[0]) return 0;
      for (const char *p = uid; *p; p++) {
          if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') ||
                (*p >= 'A' && *p <= 'F')))
@@ -3706,7 +3706,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      int nfiles = 0, nallocs = 0;
      for (int i = 0; i < g_save_count; i++) {
          if (strcmp(g_saves[i].title_id, title_id) != 0 || g_saves[i].is_usb) continue;
-         if (user_id && user_id[0] && strcmp(g_saves[i].user_id, user_id) != 0) continue;
+         if (!user_id || !user_id[0] || strcmp(g_saves[i].user_id, user_id) != 0) continue;
          struct stat fst;
          if (stat(g_saves[i].path, &fst) < 0 || !S_ISREG(fst.st_mode)) continue;
 
@@ -3896,7 +3896,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      for (int i = 0; i < g_save_count; i++) {
          save_entry_t *s = &g_saves[i];
          if (s->is_usb || strcmp(s->title_id, title_id) != 0) continue;
-         if (user_id && user_id[0] && strcmp(s->user_id, user_id) != 0) continue;
+         if (!user_id || !user_id[0] || strcmp(s->user_id, user_id) != 0) continue;
          struct stat st;
          if (stat(s->path, &st) < 0) continue;
          const unsigned char *p = (const unsigned char *)s->save_name;
@@ -4129,13 +4129,14 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      if (job->is_title) {
          if (!cloud_title_is_watched(&cfg, job->title_id)) {
              snprintf(err, sizeof(err), "Title %s is not in watch_titles", job->title_id);
+         } else if (!job->user_id[0]) {
+             snprintf(err, sizeof(err), "Missing uid for title backup");
          } else if (cloud_collect_title_files(job->title_id, job->user_id,
                                                &zfiles, &names, &allocs,
                                                &nfiles, &nallocs, err, sizeof(err)) == 0) {
              char stamp[32];
              cloud_timestamp(stamp, sizeof(stamp));
-             cloud_remote_dir(&cfg, job->title_id,
-                              job->user_id[0] ? job->user_id : "all",
+             cloud_remote_dir(&cfg, job->title_id, job->user_id,
                               remote_dir, sizeof(remote_dir));
              snprintf(remote_name, sizeof(remote_name), "%s_%s_all_enc.zip", stamp, job->title_id);
              sanitize_filename(remote_name);
@@ -4207,8 +4208,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
         char target_err[256] = {0};
         char step_msg[128] = {0};
         const char *target_title = job->is_title ? job->title_id : job->save.title_id;
-        const char *target_user = job->is_title
-            ? (job->user_id[0] ? job->user_id : "all") : job->save.user_id;
+        const char *target_user = job->is_title ? job->user_id : job->save.user_id;
         int drive_queue_enabled = job->auto_job && cfg.targets.drive_enabled &&
                                   cfg.auto_backup.queue_for_browser_drive &&
                                   job->is_title && strcmp(cfg.drive.mode, "browser") == 0;
@@ -5103,6 +5103,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      url_query_param(url, "uid", uid, sizeof(uid));
      url_query_param(url, "mode", mode, sizeof(mode));
      if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+     if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
+     if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
      if (strcmp(mode, "enc") != 0) {
          http_json(sock, "{\"error\":\"Only encrypted cloud backups are supported in Phase 1\"}");
          return;
@@ -6769,6 +6771,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          url_query_param(url, "id", tid, sizeof(tid));
          url_query_param(url, "uid", uid, sizeof(uid));
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+         if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
+         if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
 
          mem_buf_t pkg;
          char filename[256], err[256] = {0};
@@ -6813,6 +6817,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          url_query_param(url, "uid", uid, sizeof(uid));
          url_query_param(url, "mode", mode, sizeof(mode));
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+         if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
+         if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
          if (strcmp(mode, "enc") != 0) {
              http_json(sock, "{\"error\":\"Only encrypted cloud backups are supported in Phase 1\"}");
              return;
@@ -9485,6 +9491,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          url_query_param(url, "id", tid, sizeof(tid));
          url_query_param(url, "uid", uid, sizeof(uid));
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+         if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
+         if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
 
          scan_saves();
          kernel_set_ucred_authid(getpid(), 0x4800000000000010ULL);
@@ -9497,7 +9505,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
              if (g_saves[i].is_usb) continue;
-             if (uid[0] && strcmp(g_saves[i].user_id, uid) != 0) continue;
+             if (strcmp(g_saves[i].user_id, uid) != 0) continue;
              struct stat fst;
              if (stat(g_saves[i].path, &fst) < 0) continue;
              zfiles[nfiles].path = g_saves[i].path;
@@ -9560,6 +9568,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          url_query_param(url, "id", tid, sizeof(tid));
          url_query_param(url, "uid", uid, sizeof(uid));
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+         if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
+         if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
 
          scan_saves();
          kernel_set_ucred_authid(getpid(), 0x4800000000000010ULL);
@@ -9569,7 +9579,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          int nidx = 0;
          for (int i = 0; i < g_save_count; i++)
              if (!g_saves[i].is_usb && strcmp(g_saves[i].title_id, tid) == 0 &&
-                 (!uid[0] || strcmp(g_saves[i].user_id, uid) == 0))
+                 strcmp(g_saves[i].user_id, uid) == 0)
                  indices[nidx++] = i;
 
          if (nidx == 0) {
@@ -9899,6 +9909,8 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          url_query_param(url, "id", tid, sizeof(tid));
          url_query_param(url, "uid", uid, sizeof(uid));
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+         if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
+         if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
 
          scan_saves();
          pid_t rpid = getpid();
@@ -9913,7 +9925,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
 
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
-             if (uid[0] && strcmp(g_saves[i].user_id, uid) != 0) continue;
+             if (strcmp(g_saves[i].user_id, uid) != 0) continue;
              if (g_saves[i].is_usb) continue; /* don't delete USB saves */
 
              /* Delete the save file */
@@ -9994,12 +10006,13 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          usb_num = atoi(usb_s);
          if (usb_num < 0 || usb_num > 7) usb_num = 0;
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+         if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
          if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
 
          scan_saves();
          kernel_set_ucred_authid(getpid(), 0x4800000000000010ULL);
 
-         const char *dump_uid = uid[0] ? uid : "all";
+         const char *dump_uid = uid;
          char usb_base[64];
          snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
          char tmp[MAX_PATH_LEN];
@@ -10017,7 +10030,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
              if (g_saves[i].is_usb) continue;
-             if (uid[0] && strcmp(g_saves[i].user_id, uid) != 0) continue;
+             if (strcmp(g_saves[i].user_id, uid) != 0) continue;
              char dst[MAX_PATH_LEN];
              snprintf(dst, sizeof(dst), "%s/%s", title_dir, g_saves[i].save_name);
              if (copy_file(g_saves[i].path, dst) == 0) {
@@ -10059,12 +10072,13 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          usb_num = atoi(usb_s);
          if (usb_num < 0 || usb_num > 7) usb_num = 0;
          if (!tid[0]) { http_json(sock, "{\"error\":\"Missing id\"}"); return; }
+         if (!uid[0]) { http_json(sock, "{\"error\":\"Missing uid\"}"); return; }
          if (!valid_uid_hex(uid)) { http_json(sock, "{\"error\":\"Invalid uid\"}"); return; }
 
          scan_saves();
          kernel_set_ucred_authid(getpid(), 0x4800000000000010ULL);
 
-         const char *dump_uid = uid[0] ? uid : "all";
+         const char *dump_uid = uid;
          char usb_base[64];
          snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
          char tmp[MAX_PATH_LEN];
@@ -10082,7 +10096,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0) continue;
              if (g_saves[i].is_usb) continue;
-             if (uid[0] && strcmp(g_saves[i].user_id, uid) != 0) continue;
+             if (strcmp(g_saves[i].user_id, uid) != 0) continue;
 
              if (g_mounted) unmount_save();
              int ret = mount_save(i);
