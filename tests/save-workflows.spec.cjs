@@ -415,3 +415,33 @@ for (const count of [1, 2]) {
     else await expect(page.locator('#log')).toContainText(`Import: ${count} succeeded, 0 failed, 0 skipped`);
   });
 }
+
+test('encrypted multi-save ZIP imports each raw PS5 image separately', async ({ page }) => {
+  const imported = [];
+  let decryptedCreateCalls = 0;
+  await openApp(page, {
+    '/api/transfer_begin': route => json(route, { ok: true, id: '0123456789abcdef' }),
+    '/api/transfer_end': route => json(route, { ok: true }),
+    '/api/import_encrypted': async route => {
+      imported.push(route.request().url());
+      await json(route, { ok: true, title_id: 'PPSA38500', dir_name: 'SARC0000', match: true, exists: false });
+    },
+    '/api/import_finish': route => json(route, {
+      ok: true, title_id: 'PPSA38500', dir_name: 'SARC0000', exists: false, warning: '',
+    }),
+    '/api/create_pfs': async route => {
+      decryptedCreateCalls++;
+      await json(route, { ok: true });
+    },
+  });
+  await page.evaluate(async zip => {
+    await importEncrypted([new File([new Uint8Array(zip)], 'Grand_Theft_Auto_VI_PPSA38500_enc.zip', {type: 'application/zip'})]);
+  }, Array.from(storedZip([
+    ['sdimg_SAVEDATASARC0000', Buffer.alloc(128, 2)],
+    ['sdimg_SAVEDATASARC0001', Buffer.alloc(256, 3)],
+    ['sdimg_sce_sdmemory', Buffer.alloc(512, 4)],
+  ])));
+  expect(imported).toHaveLength(3);
+  expect(decryptedCreateCalls).toBe(0);
+  await expect(page.locator('#log')).toContainText('Import: 3 succeeded, 0 failed, 0 skipped');
+});

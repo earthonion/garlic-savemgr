@@ -3150,14 +3150,22 @@ async function prepareImportSaves(files) {
   }
   const saves = encrypted.length ? await collectEncryptedSaves(encrypted) : [];
   for (const archive of archives) {
-    const groups = groupOnlineSaves(await extractOnlineZip(archive));
-    for (let i = 0; i < groups.length; i++) {
-      saves.push({
-        imgFile: {name: archive.name + ' / save ' + (i + 1)},
-        files: groups[i],
-        folderName: archive.name + ' / save ' + (i + 1),
-        isPS4: false,
-      });
+    const extracted = await extractOnlineZip(archive);
+    if (extracted.some(file => /(^|\/)sce_sys\/param\.sfo$/i.test(file._path))) {
+      const groups = groupOnlineSaves(extracted);
+      for (let i = 0; i < groups.length; i++) {
+        saves.push({
+          imgFile: {name: archive.name + ' / save ' + (i + 1)},
+          files: groups[i],
+          folderName: archive.name + ' / save ' + (i + 1),
+          isPS4: false,
+        });
+      }
+    } else {
+      if (extracted.some(file => !/^sdimg_/i.test(file._path.split('/').pop()))) {
+        throw new Error('Archive contains no decrypted save or encrypted PS5 images');
+      }
+      for (const file of extracted) saves.push({imgFile: file, isPS4: false});
     }
   }
   return saves;
