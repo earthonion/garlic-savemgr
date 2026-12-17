@@ -5,12 +5,17 @@ PS5_CC := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 PS5_INCDIR := $(PS5_PAYLOAD_SDK)/target/include
 PS5_LIBDIR := $(PS5_PAYLOAD_SDK)/target/lib
 
-CFLAGS := -O2 -Wall -D_BSD_SOURCE -std=gnu11 -Isrc -I$(PS5_INCDIR)
+CFLAGS := -O2 -Wall -D_BSD_SOURCE -std=gnu11 -Isrc -Ithird_party/bearssl/inc -I$(PS5_INCDIR)
 SQLITE_FLAGS := -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_WAL -w
 LDFLAGS := -L$(PS5_LIBDIR)
 LIBS := -lkernel_sys -lkernel -lSceSystemService -lSceUserService -lSceFsInternalForVsh -lSceRegMgr -lSceNet
 I18N_FILES := $(wildcard src/i18n/*.js)
 CMP_SRCS := $(wildcard src/CMP/*.c)
+BEARSSL_DIR := third_party/bearssl
+BEARSSL_SRCS := $(shell find $(BEARSSL_DIR)/src -name '*.c' 2>/dev/null)
+BEARSSL_OBJS := $(patsubst $(BEARSSL_DIR)/src/%.c,build/bearssl/%.o,$(BEARSSL_SRCS))
+BEARSSL_LIB := build/libbearssl.a
+PS5_AR := $(PS5_PAYLOAD_SDK)/bin/prospero-ar
 PREVIEW_DIR ?= /tmp/garlic-savemgr-ui-preview
 PREVIEW_PORT ?= 8082
 
@@ -33,11 +38,29 @@ src/sqlite3.o: src/sqlite3.c
 src/miniz_tinfl.o: src/miniz_tinfl.c
 	$(PS5_CC) -O2 -D_BSD_SOURCE -std=gnu11 -Isrc -I$(PS5_INCDIR) -w -c -o $@ $<
 
-garlic-savemgr.elf: src/main.c src/sfo_account.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS)
-	$(PS5_CC) $(CFLAGS) $(LDFLAGS) -o $@ src/main.c src/miniz_tinfl.o src/sqlite3.o $(CMP_SRCS) $(LIBS)
+# BearSSL (MIT) provides TLS for direct Google Drive uploads. The payload has no
+# /dev/urandom, so its own seeders are disabled and gdrive_direct.c injects entropy.
+BEARSSL_FLAGS := -O2 -std=gnu11 -D_BSD_SOURCE -I$(PS5_INCDIR) -I$(BEARSSL_DIR)/inc -I$(BEARSSL_DIR)/src \
+	-DBR_USE_UNIX_TIME=1 -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_RDRAND=0 -w
+
+build/bearssl/%.o: $(BEARSSL_DIR)/src/%.c
+	@mkdir -p $(dir $@)
+	@$(PS5_CC) $(BEARSSL_FLAGS) -c -o $@ $<
+
+$(BEARSSL_DIR)/inc/bearssl.h:
+	@echo "BearSSL sources missing: run 'git submodule update --init'" >&2; exit 1
+
+$(BEARSSL_LIB): $(BEARSSL_DIR)/inc/bearssl.h $(BEARSSL_OBJS)
+	@rm -f $@
+	@$(PS5_AR) rcs $@ $(BEARSSL_OBJS)
+	@echo "AR $@"
+
+garlic-savemgr.elf: src/main.c src/gdrive_direct.c src/gdrive_direct.h src/gdrive_trust_anchors.h src/sfo_account.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS) $(BEARSSL_LIB)
+	$(PS5_CC) $(CFLAGS) $(LDFLAGS) -o $@ src/main.c src/gdrive_direct.c src/miniz_tinfl.o src/sqlite3.o $(CMP_SRCS) $(BEARSSL_LIB) $(LIBS)
 
 clean:
 	rm -f garlic-savemgr.elf src/ui.h src/sqlite3.o src/miniz_tinfl.o src/_ui_tmp.html
+	rm -rf build/bearssl $(BEARSSL_LIB)
 
 ui-preview: src/ui.html src/i18n $(I18N_FILES)
 	mkdir -p $(PREVIEW_DIR)
