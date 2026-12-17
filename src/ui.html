@@ -3142,8 +3142,34 @@ function browseEncFile() {
 }
 
 /* ── Import encrypted save ─────────────────────────── */
+async function prepareImportSaves(files) {
+  const encrypted = [], archives = [];
+  for (const file of files) {
+    if (/\.zip$/i.test(file.name)) archives.push(file);
+    else encrypted.push(file);
+  }
+  const saves = encrypted.length ? await collectEncryptedSaves(encrypted) : [];
+  for (const archive of archives) {
+    const groups = groupOnlineSaves(await extractOnlineZip(archive));
+    for (let i = 0; i < groups.length; i++) {
+      saves.push({
+        imgFile: {name: archive.name + ' / save ' + (i + 1)},
+        files: groups[i],
+        folderName: archive.name + ' / save ' + (i + 1),
+        isPS4: false,
+      });
+    }
+  }
+  return saves;
+}
+
+async function importSave(save) {
+  if (save.files) return importDropOne(save.files, save.folderName, save.isPS4);
+  return importEncryptedOne(save);
+}
+
 async function importEncrypted(files) {
-  return runSaveBatch(files, 'Import', importEncryptedOne);
+  return runSaveBatch(files, 'Import', importSave, prepareImportSaves);
 }
 
 async function importEncryptedOne(save) {

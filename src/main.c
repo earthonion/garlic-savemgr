@@ -31,7 +31,6 @@
 
  #include <ps5/kernel.h>
  #include "sqlite3.h"
- #include "json_escape.h"
  #include "CMP/ps5param.h"
  #include "CMP/pfs_rebuild.h"
  #include "CMP/lifecycle.h"
@@ -97,14 +96,6 @@
  #define BACKUP_DEFAULT_LOCAL_DIR "/data/garlic/backups"
  #define BACKUP_DEFAULT_USB_DIR "/mnt/usb0/garlic-backups"
  #define CLOUD_MAX_TITLES 64
- /* ProsperoEden, the Switch emulator (PPSA99008), keeps its saves as plain files, one folder per
-  * profile and game, in a fixed place on the internal SSD. scan_saves() never lists them (they are
-  * not PS5 save data), so the emulator's own title backs them up, as they are. Its mirror on
-  * ProsperoStore (PPSA99016) is the same emulator under another title, saving in the same place. */
- #define PE_TITLE_ID "PPSA99008"
- #define PE_MIRROR_TITLE_ID "PPSA99016"
- #define PE_SAVE_ROOT "/data/prosperoeden/user/nand/user/save/0000000000000000"
- #define PE_SAVE_DEPTH 6
 
  /* Mutex for state-mutating operations (mount/unmount/scan) */
  pthread_mutex_t g_mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -334,7 +325,6 @@
      cloud_file_target_t usb;
      int ftp_enabled;
      int drive_enabled;
-     int keep_last; /* 0 = keep all; N>0 = keep N newest per series (local/USB only) */
  } cloud_targets_config_t;
 
  typedef struct {
@@ -492,9 +482,6 @@
      }
      cfg->targets.ftp_enabled = json_get_object_bool_default(targets, "ftp", "enabled", cfg->targets.ftp_enabled);
      cfg->targets.drive_enabled = json_get_object_bool_default(targets, "google_drive", "enabled", cfg->targets.drive_enabled);
-     cfg->targets.keep_last = json_get_int_default(targets, "keep_last", cfg->targets.keep_last);
-     if (cfg->targets.keep_last < 0) cfg->targets.keep_last = 0;
-     if (cfg->targets.keep_last > 1000) cfg->targets.keep_last = 1000;
  }
 
  static int json_get_watch_titles(const char *json, cloud_config_t *cfg) {
@@ -524,6 +511,29 @@
  static int is_redacted_secret(const char *s) {
      if (!s || !s[0]) return 1;
      return strcmp(s, "********") == 0 || strcmp(s, "__KEEP__") == 0;
+ }
+
+ static void json_escape(const char *in, char *out, size_t out_sz) {
+     size_t n = 0;
+     if (!out_sz) return;
+     for (const unsigned char *p = (const unsigned char *)in; p && *p && n + 1 < out_sz; p++) {
+         if ((*p == '"' || *p == '\\') && n + 2 < out_sz) {
+             out[n++] = '\\';
+             out[n++] = (char)*p;
+         } else if (*p == '\n' && n + 2 < out_sz) {
+             out[n++] = '\\';
+             out[n++] = 'n';
+         } else if (*p == '\r' && n + 2 < out_sz) {
+             out[n++] = '\\';
+             out[n++] = 'r';
+         } else if (*p == '\t' && n + 2 < out_sz) {
+             out[n++] = '\\';
+             out[n++] = 't';
+         } else if (*p >= 0x20) {
+             out[n++] = (char)*p;
+         }
+     }
+     out[n] = 0;
  }
 
  static int read_file_limited(const char *path, char **out, size_t max_len) {
@@ -705,7 +715,6 @@
          "    \"queue_for_browser_drive\": %s\n"
          "  },\n"
          "  \"backup_targets\": {\n"
-         "    \"keep_last\": %d,\n"
          "    \"local\": { \"enabled\": %s, \"path\": \"%s\" },\n"
          "    \"usb\": { \"enabled\": %s, \"path\": \"%s\" },\n"
          "    \"ftp\": { \"enabled\": %s },\n"
@@ -741,7 +750,6 @@
          cfg->auto_backup.poll_seconds,
          cfg->auto_backup.settle_seconds,
          cfg->auto_backup.queue_for_browser_drive ? "true" : "false",
-         cfg->targets.keep_last,
          cfg->targets.local.enabled ? "true" : "false", local_path,
          cfg->targets.usb.enabled ? "true" : "false", usb_path,
          cfg->targets.ftp_enabled ? "true" : "false",
@@ -1537,41 +1545,23 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
      return copy_dir_recursive_impl(src,dst,0);
  }
 
- static chives_geometry_t g_pfs_geometry;
- static int g_pfs_geometry_valid = 0;
- typedef struct {
-     uid_t uid;
-     gid_t gid;
-     mode_t mode;
- } pfs_metadata_t;
- static pfs_metadata_t pfs_metadata_for_path(const char *relpath) {
-     pfs_metadata_t metadata = {.uid = 1, .gid = 0, .mode = 0777};
+ static uid_t pfs_owner_for_path(const char *relpath) {
      const char *base = strrchr(relpath,'/');
      base = base ? base + 1 : relpath;
      if (!strcmp(base,"memory.dat") ||
          (!strncmp(relpath,"sce_sys",7) && (relpath[7] == '/' || !relpath[7])))
-         metadata.uid = 0;
-     if (g_pfs_geometry_valid) {
-         for (uint32_t i = 0; i < g_pfs_geometry.ownership_count; i++) {
-             if (!strcmp(relpath,g_pfs_geometry.ownership[i].path)) {
-                 metadata.uid = g_pfs_geometry.ownership[i].uid;
-                 metadata.gid = g_pfs_geometry.ownership[i].gid;
-                 metadata.mode = g_pfs_geometry.ownership[i].mode;
-                 break;
-             }
-         }
-     }
-     return metadata;
+         return 0;
+     return 1;
  }
 
- static void pfs_chown_parents(const char *dest, const char *name, pfs_metadata_t metadata) {
+ static void pfs_chown_parents(const char *dest, const char *name, uid_t owner) {
      char path[MAX_PATH_LEN];
      if (snprintf(path,sizeof(path),"%s/%s",dest,name) >= (int)sizeof(path)) return;
      for (char *p = path + strlen(dest) + 1; *p; p++) {
          if (*p != '/') continue;
          *p = 0;
-         mkdir(path,metadata.mode);
-         chown(path,metadata.uid,metadata.gid);
+         mkdir(path,0777);
+         chown(path,owner,0);
          *p = '/';
      }
  }
@@ -2181,65 +2171,6 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
      close(fd);
      return v;
  }
- static int chives_collect_ownership(const char *base, const char *relative,
-                                     chives_geometry_t *g) {
-     char directory[MAX_PATH_LEN];
-     if (relative[0]) snprintf(directory,sizeof(directory),"%s/%s",base,relative);
-     else snprintf(directory,sizeof(directory),"%s",base);
-     DIR *d = opendir(directory);
-     if (!d) return -1;
-     struct dirent *ent;
-     int result = 0;
-     while ((ent = readdir(d))) {
-         if (ent->d_name[0] == '.' && (!ent->d_name[1] ||
-             (ent->d_name[1] == '.' && !ent->d_name[2]))) continue;
-         char child[MAX_PATH_LEN], full[MAX_PATH_LEN];
-         if (relative[0]) snprintf(child,sizeof(child),"%s/%s",relative,ent->d_name);
-         else snprintf(child,sizeof(child),"%s",ent->d_name);
-         if (!chives_path_safe(child) ||
-             snprintf(full,sizeof(full),"%s/%s",directory,ent->d_name) >= (int)sizeof(full)) {
-             result = -1;
-             break;
-         }
-         struct stat st;
-         if (lstat(full,&st) < 0 || g->ownership_count >= CHIVES_MAX_OWNERSHIP) {
-             result = -1;
-             break;
-         }
-         if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;
-         chives_ownership_t *entry = &g->ownership[g->ownership_count++];
-         snprintf(entry->path,sizeof(entry->path),"%s",child);
-         entry->uid = st.st_uid;
-         entry->gid = st.st_gid;
-         entry->mode = st.st_mode & 07777;
-         if (S_ISDIR(st.st_mode) && chives_collect_ownership(base,child,g) < 0) {
-             result = -1;
-             break;
-         }
-     }
-     closedir(d);
-     return result;
- }
- static int chives_append_ownership(char *json, size_t cap, int n, const chives_geometry_t *g) {
-     if (n < 2 || (size_t)n >= cap || !g->ownership_count) return n;
-     n -= 2;
-     int written = snprintf(json+n,cap-n,",\n  \"ownership\": [\n");
-     if (written < 0 || (size_t)written >= cap-n) return -1;
-     n += written;
-     for (uint32_t i = 0; i < g->ownership_count; i++) {
-         char escaped[MAX_PATH_LEN * 2];
-         chives_escape(g->ownership[i].path,escaped,sizeof(escaped));
-         written = snprintf(json+n,cap-n,
-             "    {\"path\":\"%s\",\"uid\":%u,\"gid\":%u,\"mode\":%u}%s\n",
-             escaped,g->ownership[i].uid,g->ownership[i].gid,g->ownership[i].mode,
-             i + 1 == g->ownership_count ? "" : ",");
-         if (written < 0 || (size_t)written >= cap-n) return -1;
-         n += written;
-     }
-     written = snprintf(json+n,cap-n,"  ]\n}\n");
-     if (written < 0 || (size_t)written >= cap-n) return -1;
-     return n + written;
- }
  static int chives_export_json(const char *image, const char *mount,
                                 char *json, size_t cap) {
      /* PS4 round-tripping stays on the original path: its allocation layout
@@ -2277,7 +2208,6 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
          garlic_key_wipe(&candidate, sizeof(candidate)); return -1;
      }
      garlic_key_wipe(&candidate, sizeof(candidate));
-     if (chives_collect_ownership(mount,"",&g) < 0) return -1;
      int n = snprintf(json,cap,
          "{\n  \"schema_version\": 1,\n  \"platform\": \"%s\",\n"
          "  \"title_id\": \"%s\",\n  \"save_directory\": \"%s\",\n"
@@ -2292,10 +2222,10 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
          g.backup_header_count,g.fs_ext,(unsigned long long)saved_blocks,
          (unsigned long long)system_blocks, crypto[0] ? ",\n  \"crypto\": " : "", crypto);
      garlic_key_wipe(crypto, sizeof(crypto));
-     return chives_append_ownership(json,cap,n,&g);
+     return n > 0 && (size_t)n < cap ? n : -1;
  }
  static int chives_write_export(const char *image,const char *mount,const char *dest) {
-     char json[CHIVES_MAX_JSON],path[MAX_PATH_LEN];
+     char json[3072],path[MAX_PATH_LEN];
      int n = chives_export_json(image,mount,json,sizeof(json));
      if (n < 0) return -1;
      if (!n) return 0;
@@ -2605,7 +2535,10 @@ static void cloud_set_step(int progress, const char *active, const char *remote)
      chives_geometry_t geometry;
      if (image[0] && chives_read_image(image,&geometry) == 0)
          capacity=geometry.block_count*geometry.block_size_bytes;
-     if (garlic_save_usage(sfo->blocks,sfo->system_blocks,unit,blocks,free_blocks,payload,capacity,usage) < 0) return -1;
+     logprintf("[GarlicMgr] Save usage input: sfo_blocks=%llu fs_unit=%llu fs_blocks=%llu fs_free=%llu payload=%llu capacity=%llu\n",
+        (unsigned long long)sfo->blocks,(unsigned long long)unit,(unsigned long long)blocks,
+        (unsigned long long)free_blocks,(unsigned long long)payload,(unsigned long long)capacity);
+    if (garlic_save_usage(sfo->blocks,sfo->system_blocks,unit,blocks,free_blocks,payload,capacity,usage) < 0) return -1;
      logprintf("[GarlicMgr] Save usage: blocks=%llu free=%llu occupied_KiB=%llu system_blocks=%llu (%s)\n",
          (unsigned long long)usage->blocks,(unsigned long long)usage->free_blocks,
          (unsigned long long)usage->size_kib,(unsigned long long)usage->system_blocks,
@@ -3329,88 +3262,6 @@ static int cloud_copy_staged_zip_target(const char *stage_path, const char *base
     return 0;
 }
 
-/* Retention for local/USB targets. Applies to the directory holding
- * written_path, whose basename is "<YYYYMMDD-HHMMSS>_<rest>". Other files in
- * that directory with the same <rest> form one series; only regular files
- * whose name matches the timestamp pattern count. The just-written file is
- * always kept, plus the keep_last-1 newest (by name) other members of the
- * series; the rest are unlinked. keep_last <= 0 disables pruning. */
-#define BACKUP_STAMP_LEN 15
-
-static int backup_name_has_stamp(const char *name) {
-    for (int i = 0; i < BACKUP_STAMP_LEN; i++) {
-        if (i == 8) {
-            if (name[i] != '-') return 0;
-        } else if (name[i] < '0' || name[i] > '9') {
-            return 0;
-        }
-    }
-    return name[BACKUP_STAMP_LEN] == '_';
-}
-
-static int backup_name_cmp_desc(const void *a, const void *b) {
-    return strcmp(*(const char *const *)b, *(const char *const *)a);
-}
-
-static void cloud_prune_backup_series(const char *written_path, int keep_last) {
-    if (keep_last <= 0 || !written_path || !written_path[0]) return;
-    const char *slash = strrchr(written_path, '/');
-    if (!slash) return;
-    const char *new_name = slash + 1;
-    if (!backup_name_has_stamp(new_name)) return;
-    const char *new_rest = new_name + BACKUP_STAMP_LEN + 1;
-    size_t rest_len = strlen(new_rest);
-    if (rest_len >= 4 && strcmp(new_rest + rest_len - 4, ".tmp") == 0) return;
-
-    char dir[MAX_PATH_LEN];
-    size_t dir_len = (size_t)(slash - written_path);
-    if (dir_len == 0 || dir_len >= sizeof(dir)) return;
-    memcpy(dir, written_path, dir_len);
-    dir[dir_len] = 0;
-
-    DIR *d = opendir(dir);
-    if (!d) {
-        logprintf("[GarlicMgr] Retention: cannot open %s (errno %d: %s)\n", dir, errno, strerror(errno));
-        return;
-    }
-    char **names = NULL;
-    size_t count = 0, cap = 0;
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
-        const char *name = de->d_name;
-        if (strlen(name) <= BACKUP_STAMP_LEN + 1 || !backup_name_has_stamp(name)) continue;
-        if (strcmp(name + BACKUP_STAMP_LEN + 1, new_rest) != 0) continue;
-        if (strcmp(name, new_name) == 0) continue;
-        char path[MAX_PATH_LEN];
-        struct stat st;
-        if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, name) >= sizeof(path)) continue;
-        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
-        if (count == cap) {
-            size_t ncap = cap ? cap * 2 : 16;
-            char **grown = realloc(names, ncap * sizeof(*names));
-            if (!grown) break;
-            names = grown;
-            cap = ncap;
-        }
-        names[count] = strdup(name);
-        if (!names[count]) break;
-        count++;
-    }
-    closedir(d);
-
-    if (count > 1) qsort(names, count, sizeof(*names), backup_name_cmp_desc);
-    for (size_t i = (size_t)(keep_last - 1); i < count; i++) {
-        char path[MAX_PATH_LEN];
-        snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
-        if (unlink(path) == 0)
-            logprintf("[GarlicMgr] Retention: deleted old backup %s (keep_last=%d)\n", path, keep_last);
-        else
-            logprintf("[GarlicMgr] Retention: failed to delete %s (errno %d: %s)\n", path, errno, strerror(errno));
-    }
-    for (size_t i = 0; i < count; i++) free(names[i]);
-    free(names);
-}
-
 static int cloud_queue_staged_zip(const char *stage_path, const char *filename,
                                   char *err, size_t err_sz) {
     mkdir("/data", 0777);
@@ -3497,98 +3348,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      return 0;
  }
 
- static int pe_is_dot(const char *name) {
-     return name[0] == '.' && (!name[1] || (name[1] == '.' && !name[2]));
- }
-
- /* title_id is ProsperoEden's, or its mirror's. */
- static int pe_is_title(const char *title_id) {
-     return strcmp(title_id, PE_TITLE_ID) == 0 || strcmp(title_id, PE_MIRROR_TITLE_ID) == 0;
- }
-
- /* Grows the three arrays cloud_collect_title_files() fills, together. */
- static int pe_grow(zip_file_t **zfiles, char ***names, char ***allocs, int *cap) {
-     int ncap = *cap * 2;
-     zip_file_t *zf = realloc(*zfiles, ncap * sizeof(zip_file_t));
-     if (!zf) return -1;
-     *zfiles = zf;
-     char **nm = realloc(*names, ncap * sizeof(char *));
-     if (!nm) return -1;
-     *names = nm;
-     char **al = realloc(*allocs, ncap * sizeof(char *));
-     if (!al) return -1;
-     *allocs = al;
-     *cap = ncap;
-     return 0;
- }
-
- /* Adds every file under dir (rel: its path below PE_SAVE_ROOT) to the emulator's backup, as
-  * <title_id>/<profile>/<game>/<file>. */
- static void pe_collect_files(const char *title_id, const char *dir, const char *rel, int depth,
-                              zip_file_t **zfiles, char ***names, char ***allocs, int *nfiles,
-                              int *nallocs, int *cap) {
-     DIR *d = opendir(dir);
-     if (!d) return;
-     struct dirent *ent;
-     while ((ent = readdir(d))) {
-         if (pe_is_dot(ent->d_name)) continue;
-         char path[MAX_PATH_LEN], sub[MAX_PATH_LEN];
-         snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-         snprintf(sub, sizeof(sub), "%s%s%s", rel, rel[0] ? "/" : "", ent->d_name);
-         struct stat st;
-         if (stat(path, &st) < 0) continue;
-         if (S_ISDIR(st.st_mode)) {
-             if (depth > 0)
-                 pe_collect_files(title_id, path, sub, depth - 1, zfiles, names, allocs, nfiles,
-                                  nallocs, cap);
-             continue;
-         }
-         if (!S_ISREG(st.st_mode)) continue;
-         if (*nfiles >= *cap && pe_grow(zfiles, names, allocs, cap) < 0) break;
-         char *copy = strdup(path);
-         char *name = malloc(512);
-         if (!copy || !name) { free(copy); free(name); continue; }
-         snprintf(name, 512, "%s/%s", title_id, sub);
-         (*zfiles)[*nfiles].path = copy;
-         (*zfiles)[*nfiles].name = name;
-         /* As with the save names in cloud_collect_title_files(), name only goes in names:
-          * cloud_free_title_files() frees names[0..nfiles). The path copy is what needs a slot
-          * in allocs. */
-         (*names)[*nfiles] = name;
-         (*nfiles)++;
-         (*allocs)[(*nallocs)++] = copy;
-     }
-     closedir(d);
- }
-
- /* Adds a hash of each file's path, size and time under dir to sig. Added, not chained, so the
-  * order readdir() returns them in does not change it. */
- static void pe_signature(const char *dir, const char *rel, int depth, uint64_t *sig) {
-     DIR *d = opendir(dir);
-     if (!d) return;
-     struct dirent *ent;
-     while ((ent = readdir(d))) {
-         if (pe_is_dot(ent->d_name)) continue;
-         char path[MAX_PATH_LEN], sub[MAX_PATH_LEN];
-         snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-         snprintf(sub, sizeof(sub), "%s%s%s", rel, rel[0] ? "/" : "", ent->d_name);
-         struct stat st;
-         if (stat(path, &st) < 0) continue;
-         if (S_ISDIR(st.st_mode)) {
-             if (depth > 0) pe_signature(path, sub, depth - 1, sig);
-             continue;
-         }
-         if (!S_ISREG(st.st_mode)) continue;
-         uint64_t h = 1469598103934665603ULL;
-         const unsigned char *p = (const unsigned char *)sub;
-         while (*p) { h ^= *p++; h *= 1099511628211ULL; }
-         h ^= (uint64_t)st.st_size; h *= 1099511628211ULL;
-         h ^= (uint64_t)st.st_mtime; h *= 1099511628211ULL;
-         *sig += h;
-     }
-     closedir(d);
- }
-
  static int cloud_collect_title_files(const char *title_id, zip_file_t **out_files,
                                       char ***out_names, char ***out_allocs,
                                       int *out_nfiles, int *out_nallocs,
@@ -3599,11 +3358,9 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      *out_nfiles = 0;
      *out_nallocs = 0;
 
-     /* Room for each save and its .bin; the emulator's saves grow the arrays as they need. */
-     int cap = g_save_count * 2 + 16;
-     zip_file_t *zfiles = malloc(cap * sizeof(zip_file_t));
-     char **names = malloc(cap * sizeof(char *));
-     char **allocs = malloc(cap * sizeof(char *));
+     zip_file_t *zfiles = malloc(g_save_count * 2 * sizeof(zip_file_t));
+     char **names = malloc(g_save_count * 2 * sizeof(char *));
+     char **allocs = malloc(g_save_count * sizeof(char *));
      if (!zfiles || !names || !allocs) {
          free(zfiles); free(names); free(allocs);
          snprintf(err, err_sz, "Out of memory");
@@ -3646,9 +3403,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              }
          }
      }
-     if (pe_is_title(title_id))
-         pe_collect_files(title_id, PE_SAVE_ROOT, "", PE_SAVE_DEPTH, &zfiles, &names, &allocs,
-                          &nfiles, &nallocs, &cap);
 
      if (nfiles == 0) {
          free(zfiles); free(names); free(allocs);
@@ -3806,7 +3560,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          sig ^= (uint64_t)st.st_size; sig *= 1099511628211ULL;
          sig ^= (uint64_t)st.st_mtime; sig *= 1099511628211ULL;
      }
-     if (pe_is_title(title_id)) pe_signature(PE_SAVE_ROOT, "", PE_SAVE_DEPTH, &sig);
      return sig;
  }
 
@@ -4113,7 +3866,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                 success_count++;
                 snprintf(all_paths + strlen(all_paths), sizeof(all_paths) - strlen(all_paths),
                          "%slocal:%s", all_paths[0] ? "; " : "", target_path);
-                cloud_prune_backup_series(target_path, cfg.targets.keep_last);
             } else {
                 fail_count++;
                 snprintf(err + strlen(err), sizeof(err) - strlen(err), "%slocal: %s",
@@ -4137,7 +3889,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                 success_count++;
                 snprintf(all_paths + strlen(all_paths), sizeof(all_paths) - strlen(all_paths),
                          "%susb:%s", all_paths[0] ? "; " : "", target_path);
-                cloud_prune_backup_series(target_path, cfg.targets.keep_last);
             } else {
                 fail_count++;
                 snprintf(err + strlen(err), sizeof(err) - strlen(err), "%susb: %s",
@@ -4296,8 +4047,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      if (ret < 0 || !entries) return -1;
      if (found && image_found) {
          snprintf(image.encrypted_name,sizeof(image.encrypted_name),"%s",g->encrypted_name);
-         image.ownership_count = g->ownership_count;
-         memcpy(image.ownership,g->ownership,sizeof(image.ownership));
          if (memcmp(g,&image,sizeof(image))) return -1;
      }
      if (!found && image_found) *g=image;
@@ -4438,46 +4187,26 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              memmove(name,name+prefix_len,strlen(name+prefix_len)+1);
              if (!name[0]) continue;
          }
-         pfs_metadata_t metadata = pfs_metadata_for_path(name);
+         uid_t owner = pfs_owner_for_path(name);
          char path[MAX_PATH_LEN];
          if (snprintf(path,sizeof(path),"%s/%s",dest,name) >= (int)sizeof(path)) return -1;
-         pfs_chown_parents(dest,name,metadata);
+         pfs_chown_parents(dest,name,owner);
          if (name[strlen(name)-1] == '/') {
-             chown(path,metadata.uid,metadata.gid);
-             chmod(path,metadata.mode);
+             chown(path,owner,0);
              continue;
          }
-         int fd=open(path,O_CREAT|O_WRONLY|O_TRUNC,0777);
-         if (fd < 0) {
-             logprintf("[GarlicMgr] ZIP open %s failed: uid=%u errno=%d\n",name,(unsigned)metadata.uid,errno);
-             return -1;
-         }
+         int fd=open(path,O_CREAT|O_WRONLY,0777);
+         if (fd < 0) return -1;
          size_t done=0;
          while (done < size) {
              ssize_t wr=write(fd,payload+done,size-done);
-             if (wr <= 0) {
-                 logprintf("[GarlicMgr] ZIP write %s failed at %zu/%zu: uid=%u errno=%d\n",
-                           name,done,size,(unsigned)metadata.uid,errno);
-                 close(fd);
-                 return -1;
-             }
+             if (wr <= 0) { close(fd); return -1; }
              done+=(size_t)wr;
          }
-         if (fchown(fd,metadata.uid,metadata.gid) < 0 || fchmod(fd,metadata.mode) < 0) {
-             logprintf("[GarlicMgr] ZIP metadata %s to %u:%u mode=%o failed: errno=%d\n",
-                       name,(unsigned)metadata.uid,(unsigned)metadata.gid,metadata.mode,errno);
-             close(fd);
-             return -1;
-         }
-         if (close(fd) < 0) {
-             logprintf("[GarlicMgr] ZIP close %s failed: errno=%d\n",name,errno);
-             return -1;
-         }
-         logprintf("[GarlicMgr] ZIP wrote %s (%zu bytes, uid=%u gid=%u mode=%o)\n",
-                   name,size,(unsigned)metadata.uid,(unsigned)metadata.gid,metadata.mode);
+         if (fchown(fd,owner,0) < 0) { close(fd); return -1; }
+         if (close(fd) < 0) return -1;
          count++;
      }
-     if (ret < 0) logprintf("[GarlicMgr] ZIP parser failed after %d files\n",count);
      return ret < 0 ? -1 : count;
  }
 
@@ -4718,9 +4447,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          return;
      }
      cloud_merge_secrets(&cfg, oldp);
-     /* Older UIs don't send keep_last; keep the stored value instead of resetting it. */
-     if (!json_find_key(body, "keep_last"))
-         cfg.targets.keep_last = old_cfg.targets.keep_last;
      if (cloud_save_config(&cfg, err, sizeof(err)) < 0) {
          char eesc[512], json[768];
          json_escape(err, eesc, sizeof(eesc));
@@ -5879,7 +5605,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      }
 
      /* GET /api/mount?idx=N */
-     if (strcmp(method, "GET") == 0 && strncmp(url, "/api/mount", 10) == 0 && url[10] != '_') {
+     if (strcmp(method, "GET") == 0 && strncmp(url, "/api/mount", 10) == 0) {
          if (g_mounted) unmount_save();
 
          int idx = -1;
@@ -6303,7 +6029,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
      /* GET /api/download -> decrypted ZIP stream */
      if (strcmp(method, "GET") == 0 && strcmp(url, "/api/download") == 0) {
          if (!g_mounted) { http_json(sock, "{\"error\":\"No save mounted\"}"); return; }
-         char metadata[CHIVES_MAX_JSON];
+         char metadata[3072];
          const char *image = g_local_copy[0] ? g_local_copy : g_mounted_path;
          const char *export_metadata = NULL;
          /* A decrypted USB folder has no mounted image; retain its existing
@@ -6768,7 +6494,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");
@@ -6845,7 +6571,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");
@@ -6962,14 +6688,11 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                 sfo.title_id, sfo.dir_name,
                 (unsigned long long)sfo.account_id, (unsigned long long)user_aid, match, exists);
 
-         char title_id[32], dir_name[256], main_title[512], json[2048];
-         json_escape(sfo.title_id, title_id, sizeof(title_id));
-         json_escape(sfo.dir_name, dir_name, sizeof(dir_name));
-         json_escape(sfo.main_title, main_title, sizeof(main_title));
+         char json[512];
          snprintf(json, sizeof(json),
                   "{\"ok\":true,\"title_id\":\"%s\",\"dir_name\":\"%s\",\"main_title\":\"%s\","
                   "\"save_aid\":\"%016llX\",\"user_aid\":\"%016llX\",\"match\":%s,\"exists\":%s}",
-                  title_id, dir_name, main_title,
+                  sfo.title_id, sfo.dir_name, sfo.main_title,
                   (unsigned long long)sfo.account_id, (unsigned long long)user_aid,
                   match ? "true" : "false", exists ? "true" : "false");
          http_json(sock, json);
@@ -6981,7 +6704,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");
@@ -7006,8 +6729,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              free(tar_data);
              http_json(sock,"{\"error\":\"Invalid ZIP or incompatible PS5 save metadata\"}"); return;
          }
-         if (preserve_geometry) g_pfs_geometry = original;
-         g_pfs_geometry_valid = preserve_geometry;
          snprintf(g_encrypted_name,sizeof(g_encrypted_name),"%s",
                   preserve_geometry ? original.encrypted_name : "");
 
@@ -7404,7 +7125,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen > (size_t)11 * 1024 * 1024 * 1024) {
+         if (clen > (size_t)2 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"File too large\"}"); return;
          }
 
@@ -7413,15 +7134,14 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          body_start += 4;
          size_t body_in_buf = n - (body_start - req);
 
-         pfs_metadata_t metadata = pfs_metadata_for_path(fname);
+         uid_t owner = pfs_owner_for_path(fname);
          char filepath[MAX_PATH_LEN];
          snprintf(filepath, sizeof(filepath), "%s/%s", g_mount_point, fname);
 
          /* Create parent dirs */
          char *slash = filepath + strlen(g_mount_point) + 1;
          while ((slash = strchr(slash, '/')) != NULL) {
-             *slash = 0; mkdir(filepath, metadata.mode);
-             chown(filepath,metadata.uid,metadata.gid); *slash = '/'; slash++;
+             *slash = 0; mkdir(filepath, 0777); chown(filepath,owner,0); *slash = '/'; slash++;
          }
 
          int fd = open(filepath, O_CREAT | O_WRONLY | O_TRUNC, 0777);
@@ -7476,10 +7196,10 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              unlink(filepath);
              http_json(sock,json); return;
          }
-         if (chown(filepath,metadata.uid,metadata.gid) < 0 || chmod(filepath,metadata.mode) < 0) {
+         if (chown(filepath,owner,0) < 0) {
              free(log_before.bytes);
              unlink(filepath);
-             http_json(sock,"{\"error\":\"Cannot assign save file ownership or mode\"}"); return;
+             http_json(sock,"{\"error\":\"Cannot assign save file ownership\"}"); return;
          }
          free(log_before.bytes);
          if (!progress.sync_warning) sync();
@@ -7503,7 +7223,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid content length\"}");
              return;
          }
@@ -7567,8 +7287,6 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                  http_json(sock,"{\"error\":\"Invalid or incompatible chives.json geometry\"}"); return;
              }
          }
-         if (preserve_geometry) g_pfs_geometry = original;
-         g_pfs_geometry_valid = preserve_geometry;
          snprintf(g_encrypted_name,sizeof(g_encrypted_name),"%s",
                   preserve_geometry ? original.encrypted_name : "");
          if (g_mounted && unmount_save() < 0) {
@@ -7970,7 +7688,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          size_t clen = 0;
          char *cl = strcasestr(req, "Content-Length:");
          if (cl) clen = strtoul(cl + 15, NULL, 10);
-         if (clen == 0 || clen > (size_t)11 * 1024 * 1024 * 1024) {
+         if (clen == 0 || clen > (size_t)2 * 1024 * 1024 * 1024) {
              http_json(sock, "{\"error\":\"Invalid size\"}"); return;
          }
          char *body_start = strstr(req, "\r\n\r\n");
@@ -8135,13 +7853,10 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                   sfo.title_id, sfo.dir_name);
          struct stat dst_st;
          int exists = (stat(dst, &dst_st) == 0) ? 1 : 0;
-         char title_id[32], dir_name[256], main_title[512], json[1024];
-         json_escape(sfo.title_id, title_id, sizeof(title_id));
-         json_escape(sfo.dir_name, dir_name, sizeof(dir_name));
-         json_escape(sfo.main_title, main_title, sizeof(main_title));
+         char json[256];
          snprintf(json, sizeof(json),
                   "{\"exists\":%s,\"title_id\":\"%s\",\"dir_name\":\"%s\",\"main_title\":\"%s\"}",
-                  exists ? "true" : "false", title_id, dir_name, main_title);
+                  exists ? "true" : "false", sfo.title_id, sfo.dir_name, sfo.main_title);
          http_json(sock, json);
          return;
      }
@@ -8440,14 +8155,10 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
                  sqlite3_close(db);
              }
 
-             char title_id[32], dir_name[256], main_title[512], warning[2048], json[4096];
-             json_escape(sfo.title_id, title_id, sizeof(title_id));
-             json_escape(sfo.dir_name, dir_name, sizeof(dir_name));
-             json_escape(sfo.main_title, main_title, sizeof(main_title));
-             json_escape(owner_warning, warning, sizeof(warning));
+             char json[1024];
              snprintf(json, sizeof(json),
                       "{\"ok\":true,\"title_id\":\"%s\",\"dir_name\":\"%s\",\"main_title\":\"%s\",\"warning\":\"%s\"}",
-                      title_id, dir_name, main_title, warning);
+                      sfo.title_id, sfo.dir_name, sfo.main_title, owner_warning);
              http_json(sock, json);
              return;
          }
@@ -8916,14 +8627,10 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              sqlite3_close(db);
          }
 
-         char title_id[32], dir_name[256], main_title[512], warning[2048], json[4096];
-         json_escape(sfo.title_id, title_id, sizeof(title_id));
-         json_escape(sfo.dir_name, dir_name, sizeof(dir_name));
-         json_escape(sfo.main_title, main_title, sizeof(main_title));
-         json_escape(owner_warning, warning, sizeof(warning));
+         char json[1024];
          snprintf(json, sizeof(json),
                   "{\"ok\":true,\"title_id\":\"%s\",\"dir_name\":\"%s\",\"main_title\":\"%s\",\"warning\":\"%s\"}",
-                  title_id, dir_name, main_title, warning);
+                  sfo.title_id, sfo.dir_name, sfo.main_title, owner_warning);
          http_json(sock, json);
          return;
      }
@@ -9216,11 +8923,10 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              printf("[GarlicMgr] import: cannot open savedata.db: %s\n", sqlite3_errmsg(db));
              if (db) sqlite3_close(db);
              /* Save is already copied, just DB update failed */
-             char warning[2048], json[4096];
-             json_escape(owner_warning, warning, sizeof(warning));
+             char json[1024];
              snprintf(json, sizeof(json),
                       "{\"ok\":true,\"warning\":\"Save imported but DB update failed. %s\","
-                      "\"title_id\":\"%s\",\"dir_name\":\"%s\"}", warning, sfo.title_id, sfo.dir_name);
+                      "\"title_id\":\"%s\",\"dir_name\":\"%s\"}", owner_warning, sfo.title_id, sfo.dir_name);
              http_json(sock, json);
              return;
          }
@@ -9329,16 +9035,12 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
          }
          sqlite3_close(db);
 
-         char title_id[32], dir_name[256], main_title[512], warning[2048], json[4096];
-         json_escape(sfo.title_id, title_id, sizeof(title_id));
-         json_escape(sfo.dir_name, dir_name, sizeof(dir_name));
-         json_escape(sfo.main_title, main_title, sizeof(main_title));
-         json_escape(owner_warning, warning, sizeof(warning));
+         char json[1024];
          snprintf(json, sizeof(json),
                   "{\"ok\":true,\"title_id\":\"%s\",\"dir_name\":\"%s\","
                   "\"main_title\":\"%s\",\"exists\":%s,\"warning\":\"%s\"}",
-                  title_id, dir_name, main_title,
-                  exists ? "true" : "false", warning);
+                  sfo.title_id, sfo.dir_name, sfo.main_title,
+                  exists ? "true" : "false", owner_warning);
          http_json(sock, json);
          return;
      }
@@ -9491,7 +9193,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
              int ret = mount_save(idx);
              if (ret < 0) continue;
 
-             char metadata[CHIVES_MAX_JSON];
+             char metadata[3072];
              int metadata_len=chives_export_json(g_local_copy[0] ? g_local_copy : g_mounted_path,
                                                  g_mount_point,metadata,sizeof(metadata));
              if (metadata_len < 0) {

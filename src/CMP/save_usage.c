@@ -31,10 +31,14 @@ int garlic_save_usage(uint64_t sfo_blocks, uint64_t system_blocks, uint64_t fs_u
     }
 
     uint64_t capacity = sfo_blocks;
-    if (!capacity && fs_bytes)
-        capacity = garlic_save_usage_ceil(fs_bytes, GARLIC_SAVE_USAGE_UNIT);
-    if (!capacity && image_capacity)
-        capacity = garlic_save_usage_ceil(image_capacity, GARLIC_SAVE_USAGE_UNIT);
+    if (fs_bytes) {
+        uint64_t measured = garlic_save_usage_ceil(fs_bytes, GARLIC_SAVE_USAGE_UNIT);
+        if (measured > capacity) capacity = measured;
+    }
+    if (image_capacity) {
+        uint64_t measured = garlic_save_usage_ceil(image_capacity, GARLIC_SAVE_USAGE_UNIT);
+        if (measured > capacity) capacity = measured;
+    }
     if (!capacity || capacity > GARLIC_SAVE_USAGE_MAX_BLOCKS)
         return -1;
 

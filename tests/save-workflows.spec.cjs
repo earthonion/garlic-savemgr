@@ -51,14 +51,24 @@ function makeSfo(format, width) {
   return sfo;
 }
 
+function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
 function storedZip(entries) {
   const parts = [], directory = [];
   let offset = 0;
   for (const [name, value] of entries) {
-    const path = Buffer.from(name), data = Buffer.from(value);
+    const path = Buffer.from(name), data = Buffer.from(value), crc = crc32(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(data.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(path.length, 26);
@@ -66,6 +76,7 @@ function storedZip(entries) {
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(data.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(path.length, 28);
@@ -124,37 +135,6 @@ async function openEncrypt(page) {
   await page.locator('nav .tab[data-tab="encrypt"]').click();
   await expect(page.getByRole('button', { name: 'Browse ZIP', exact: true })).toBeVisible();
 }
-
-test('decrypted ZIP download reports a JSON error and can be retried', async ({ page }) => {
-  const message = 'Cannot read original PFS geometry for export';
-  let failExport = true;
-  await openApp(page, {
-    '/api/download': route => failExport
-      ? json(route, { error: message })
-      : route.fulfill({
-        contentType: 'application/zip',
-        body: storedZip([['game.details', 'mapName=gizeh']]),
-      }),
-  });
-  await page.evaluate(() => {
-    S = [{ title_id: 'PPSA26786', save_name: 'sdimg_GAME-SLOT0' }];
-    si = 0;
-    mt = true;
-    renderTB();
-  });
-  const button = page.getByRole('button', { name: 'Download Decrypted Zip', exact: true });
-  const downloads = [];
-  page.on('download', download => downloads.push(download.suggestedFilename()));
-
-  await button.click();
-  await expect(page.locator('#log')).toContainText('Error: ' + message);
-  expect(downloads).toEqual([]);
-
-  failExport = false;
-  const downloaded = page.waitForEvent('download');
-  await button.click();
-  expect((await downloaded).suggestedFilename()).toBe('PPSA26786_sdimg_GAME-SLOT0.zip');
-});
 
 test('batch decrypt preserves HTOS folders without duplicate root sidecars', async ({ page }) => {
   await openApp(page);
@@ -392,3 +372,46 @@ test('decrypted folder import passes SFO geometry into PFS creation', async ({ p
   expect(uploads).toEqual(['sce_sys/param.sfo', 'sce_sys/keystone', 'ue4savegame.dpx.sav']);
   await expect(page.locator('#log')).toContainText('Import complete: PPSA25642/AchievementsSaveData (new)');
 });
+
+for (const count of [1, 2]) {
+  test(`decrypted ZIP import processes ${count} save folder${count === 1 ? '' : 's'}`, async ({ page }) => {
+    const geometries = [];
+    const finished = [];
+    let encryptedUploads = 0;
+    await openApp(page, {
+      '/api/transfer_begin': route => json(route, { ok: true, id: '0123456789abcdef' }),
+      '/api/transfer_end': route => json(route, { ok: true }),
+      '/api/create_pfs': async route => {
+        geometries.push(route.request().postDataJSON());
+        await json(route, { ok: true, key_recovered: true, native_allocation: true });
+      },
+      '/api/upload_file': route => json(route, { ok: true }),
+      '/api/import_check': route => json(route, { exists: false }),
+      '/api/import_finish': async route => {
+        finished.push(route.request().url());
+        await json(route, { ok: true, title_id: 'PPSA25642', dir_name: 'AchievementsSaveData', exists: false, warning: '' });
+      },
+      '/api/import_encrypted': async route => {
+        encryptedUploads++;
+        await json(route, { error: 'decrypted ZIP must not use the encrypted-image endpoint' });
+      },
+    });
+    const entries = [];
+    for (let i = 0; i < count; i++) {
+      entries.push(
+        [`sdimg_SAVE${i}/chives.json`, JSON.stringify(oldChives)],
+        [`sdimg_SAVE${i}/sce_sys/param.sfo`, makeSfo(0x0004, 8)],
+        [`sdimg_SAVE${i}/sce_sys/keystone`, Buffer.alloc(96)],
+        [`sdimg_SAVE${i}/SARC0000`, Buffer.alloc(2233, i + 1)],
+      );
+    }
+    await page.evaluate(async ({ zip, name }) => {
+      await importEncrypted([new File([new Uint8Array(zip)], name, {type: 'application/zip'})]);
+    }, {zip: Array.from(storedZip(entries)), name: 'V2.1 PPSA38500.zip'});
+    expect(geometries).toHaveLength(count);
+    expect(finished).toHaveLength(count);
+    expect(encryptedUploads).toBe(0);
+    if (count === 1) await expect(page.locator('#log')).toContainText('Import complete: PPSA25642/AchievementsSaveData (new)');
+    else await expect(page.locator('#log')).toContainText(`Import: ${count} succeeded, 0 failed, 0 skipped`);
+  });
+}
