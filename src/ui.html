@@ -1272,8 +1272,9 @@ function renderCt() {
     c.className = 'ct ctr';
     c.innerHTML =
       '<div class="drop" id="dz">'
-      + '<div class="dlbl">' + t('drop.import', 'Drag & drop a decrypted save folder or encrypted save file to import') + '</div>'
+      + '<div class="dlbl">' + t('drop.import', 'Drop a decrypted save folder, encrypted save file or ZIP archive to import') + '</div>'
       + '<div style="font-size:11px;color:var(--dm);margin:6px 0">' + t('import.folder_hint', 'Folder: must contain sce_sys/param.sfo')
+      + '<br>' + t('import.zip_hint', 'ZIP: one or more decrypted save folders or encrypted PS5 save images')
       + '<br>' + t('import.encrypted_hint', 'Encrypted: PS4 drop image + .bin key together')
       + '<br>' + t('import.ps4_owner_hint', 'PS4: ownership recovery is attempted automatically. If incomplete, import continues with a warning.') + '</div>'
       + '<button class="bbtn" onclick="browseFolder()" style="margin-right:8px">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
@@ -2197,7 +2198,7 @@ async function runSaveBatchLegacy(files, label, process, prepare = collectEncryp
 
 function runFolderSaves(files, folderName, entries, label, process) {
   return runSaveBatch(entries || files, label, save => process(save.files, save.folderName), async () => {
-    if (!entries) return [{imgFile: {name: folderName || 'Save folder'}, files, folderName}];
+    if (!entries) return [{imgFile: {name: folderName || t('encrypt.save_folder', 'Save folder')}, files, folderName}];
     const saves = [];
     for (const entry of entries) {
       try {
@@ -2761,7 +2762,7 @@ let onlineObserver = null, onlineLoadQueue = [], onlineLoads = 0, onlineGenerati
 
 function renderImportStage(title, detail, state = 'busy', actions = '') {
   if (state === 'busy') {
-    title = 'Importing to PS5...';
+    title = t('import.busy', 'Importing to PS5...');
     detail = '';
   }
   const c = $('ct');
@@ -2928,9 +2929,9 @@ function onlineCRC(bytes) {
 
 /* Validate the entire ZIP before sending any of its contents to the console.
  * Apollo archives contain decrypted save folders; support stored and deflated ZIPs. */
-async function extractOnlineZip(blob) {
+async function extractOnlineZip(blob, online = false) {
   const bytes = new Uint8Array(await blob.arrayBuffer()), v = new DataView(bytes.buffer);
-  const invalid = () => { throw new Error(t('online.invalid_zip', 'Invalid or unsupported Apollo ZIP')); };
+  const invalid = () => { throw new Error(t('import.invalid_zip', 'Invalid or unsupported ZIP archive')); };
   let end = bytes.length - 22;
   for (; end >= Math.max(0, bytes.length - 65557); end--) {
     if (v.getUint32(end, true) === 0x06054b50 && end + 22 + v.getUint16(end + 20, true) === bytes.length) break;
@@ -2965,7 +2966,11 @@ async function extractOnlineZip(blob) {
     if (method === 8) {
       let inflater;
       try { inflater = new DecompressionStream('deflate-raw'); }
-      catch (_) { throw new Error(t('online.decompression_required', 'Import needs a current browser with ZIP decompression support. Download as zip is still available.')); }
+      catch (_) {
+        throw new Error(online
+          ? t('online.decompression_required', 'Import needs a current browser with ZIP decompression support. Download as zip is still available.')
+          : t('import.decompression_required', 'Import requires a browser with ZIP decompression support.'));
+      }
       const reader = new Blob([data]).stream().pipeThrough(inflater).getReader(), chunks = [];
       let length = 0;
       for (;;) {
@@ -3019,7 +3024,7 @@ async function onlineSaveAction(id, index, install) {
       if (tab === 'online') $('online-status').textContent = t('online.zip_downloaded', 'ZIP downloaded to this device.');
       return;
     }
-    const groups = groupOnlineSaves(await extractOnlineZip(blob));
+    const groups = groupOnlineSaves(await extractOnlineZip(blob, true));
     if (mt) await unmountUploadedSave();
     mt = false; si = -1; cf = [];
     for (const files of groups) {
@@ -3207,7 +3212,7 @@ async function prepareImportSaves(files) {
       const groups = groupOnlineSaves(extracted);
       for (let i = 0; i < groups.length; i++) {
         saves.push({
-          imgFile: {name: archive.name + ' / save ' + (i + 1)},
+          imgFile: {name: t('import.archive_save', '{archive} / save {index}', {archive: archive.name, index: i + 1})},
           files: groups[i],
           folderName: archive.name + ' / save ' + (i + 1),
           isPS4: false,
@@ -3215,7 +3220,7 @@ async function prepareImportSaves(files) {
       }
     } else {
       if (extracted.some(file => !/^sdimg_/i.test(file._path.split('/').pop()))) {
-        throw new Error('Archive contains no decrypted save or encrypted PS5 images');
+        throw new Error(t('import.archive_no_save', 'Archive contains no decrypted save or encrypted PS5 images'));
       }
       for (const file of extracted) saves.push({imgFile: file, isPS4: false});
     }
