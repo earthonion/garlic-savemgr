@@ -569,7 +569,7 @@
   <button class="tab" data-tab="encrypt" data-i18n="nav.encrypt" onclick="switchTab('encrypt')">Encrypt</button>
   <button class="tab" data-tab="resign" data-i18n="nav.resign" onclick="switchTab('resign')">Resign</button>
   <button class="tab" data-tab="import" data-i18n="nav.import" onclick="switchTab('import')">Import</button>
-  <button class="tab" data-tab="online" onclick="switchTab('online')">Online Saves</button>
+  <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
   <span class="spacer"></span>
   <button class="shut" data-i18n="nav.kill" onclick="shutdown()">Kill GarlicMgr</button>
@@ -582,7 +582,7 @@
   <button class="tab" data-tab="encrypt" data-i18n="nav.encrypt" onclick="switchTab('encrypt')">Encrypt</button>
   <button class="tab" data-tab="resign" data-i18n="nav.resign" onclick="switchTab('resign')">Resign</button>
   <button class="tab" data-tab="import" data-i18n="nav.import" onclick="switchTab('import')">Import</button>
-  <button class="tab" data-tab="online" onclick="switchTab('online')">Online Saves</button>
+  <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
   <button class="shut" data-i18n="nav.kill" onclick="shutdown()">Kill GarlicMgr</button>
   <span style="font-size:10px;color:#ffeb3b">__VERSION__</span>
@@ -598,12 +598,12 @@
     </div>
     <div class="bulk-bar" id="bulkBar">
       <label class="bulk-all"><input type="checkbox" id="bulkSelectAll" onchange="onBulkSelectAll(this.checked)"> <span data-i18n="bulk.all">All</span></label>
-      <span class="bulk-count" id="bulkCount" data-i18n="bulk.zero_titles">0 titles</span>
+      <span class="bulk-count" id="bulkCount">0 titles</span>
       <button class="bulk-btn" data-i18n="bulk.decrypted" onclick="bulkQueue('dec')" id="bulkDec" disabled>Decrypted</button>
       <button class="bulk-btn" data-i18n="bulk.encrypted" onclick="bulkQueue('enc')" id="bulkEnc" disabled>Encrypted</button>
       <button class="bulk-btn grn" data-i18n="bulk.cloud" onclick="bulkQueue('cloud')" id="bulkCloud" disabled>Cloud</button>
       <span style="flex:1"></span>
-      <button class="bulk-btn" style="background:rgba(255,160,0,.25);color:#fa0" onclick="showDumpAllUsbModal()" id="bulkDumpAll">Dump All USB</button>
+      <button class="bulk-btn" style="background:rgba(255,160,0,.25);color:#fa0" data-i18n="bulk.dump_usb" onclick="showDumpAllUsbModal()" id="bulkDumpAll">Dump All USB</button>
     </div>
     <div class="drawer-toggle" onclick="toggleDrawer()" id="dtog"></div>
     <div class="svs" id="svs"><div class="empty" data-i18n="common.loading">Loading...</div></div>
@@ -612,7 +612,7 @@
     <div class="tb" id="tb"></div>
     <div id="saveTransferControls" style="display:none;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--bd)">
       <span id="saveTransferStatus" role="status" aria-live="polite" style="flex:1;font-size:12px"></span>
-      <button class="btn red" id="saveTransferCancel" onclick="cancelSaveTransfer()">Cancel</button>
+      <button class="btn red" id="saveTransferCancel" data-i18n="common.cancel" onclick="cancelSaveTransfer()">Cancel</button>
     </div>
     <div class="ct" id="ct"></div>
   </div>
@@ -660,9 +660,8 @@ let lang = resolveLanguage(langPreference);
 function t(key, fallback, vars) {
   const dict = (window.GARLIC_I18N && window.GARLIC_I18N[lang]) || {};
   let text = dict[key] || fallback || key;
-  if (vars) Object.keys(vars).forEach(name => {
-    text = text.split('{' + name + '}').join(String(vars[name]));
-  });
+  if (vars) text = text.replace(/\{(\w+)\}/g, (placeholder, name) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : placeholder);
   return text;
 }
 
@@ -682,6 +681,7 @@ function setLanguage(value) {
   lang = resolveLanguage(langPreference);
   applyLanguage();
   renderL();
+  updateDrawer();
   renderTB();
   renderCt();
 }
@@ -735,7 +735,7 @@ function fmtB(b) {
 /* Encrypt/Decrypt jobs have no automatic elapsed-time cutoff. Cancellation
  * closes active browser I/O and asks the payload to discard its scratch save.
  * Controls stay busy until the payload confirms cleanup. */
-function transferCancelled() { return new Error('Cancelled by user'); }
+function transferCancelled() { return new Error(t('transfer.cancelled_by_user', 'Cancelled by user')); }
 function checkSaveTransfer(job = activeSaveTransfer) {
   if (job && job.cancelled) throw transferCancelled();
 }
@@ -744,9 +744,10 @@ function transferControls(text) {
   box.style.display = job ? 'flex' : 'none';
   if (!job) return;
   if (text) job.status = text;
-  $('saveTransferStatus').textContent = job.status || (job.label + ' in progress');
+  $('saveTransferStatus').textContent = job.status || t('transfer.in_progress', '{operation} in progress', {operation: job.label});
   const button = $('saveTransferCancel');
-  button.textContent = job.retry ? 'Retry cleanup' : job.cancelled ? 'Cancelling...' : 'Cancel';
+  button.textContent = job.retry ? t('transfer.retry_cleanup', 'Retry cleanup')
+    : job.cancelled ? t('transfer.cancelling', 'Cancelling...') : t('common.cancel', 'Cancel');
   button.disabled = job.completing || (job.cancelled && !job.retry);
 }
 function transferHeaders(job = activeSaveTransfer) {
@@ -766,7 +767,7 @@ function requestTransferCleanup(job) {
   job.cleanup = fetch('/api/transfer_cancel', {method: 'POST', headers: transferHeaders(job)})
     .then(async r => {
       const d = await r.json();
-      if (!r.ok || !d.ok) throw new Error(d.error || 'Cleanup was not confirmed');
+      if (!r.ok || !d.ok) throw new Error(d.error || t('transfer.cleanup_unconfirmed', 'Cleanup was not confirmed'));
       return {ok: true};
     }).catch(e => ({ok: false, error: e.message}));
 }
@@ -774,12 +775,12 @@ function cancelSaveTransfer() {
   const job = activeSaveTransfer;
   if (!job || job.completing) return;
   if (job.retry) {
-    const retry = job.retry; job.retry = null; transferControls('Retrying cleanup...'); retry(); return;
+    const retry = job.retry; job.retry = null; transferControls(t('transfer.retrying_cleanup', 'Retrying cleanup...')); retry(); return;
   }
   if (job.cancelled) return;
   job.cancelled = true; job.userCancelled = true;
-  transferControls('Cancelling — waiting for the PS5 to finish cleanup...');
-  log(job.label + ': Cancel requested; stopping transfer and discarding temporary output');
+  transferControls(t('transfer.waiting_for_cancel', 'Cancelling — waiting for the PS5 to finish cleanup...'));
+  log(t('transfer.cancel_requested', '{operation}: Cancel requested; stopping transfer and discarding temporary output', {operation: job.label}));
   for (const xhr of job.xhrs) xhr.abort();
   for (const controller of job.controllers) controller.abort();
   requestTransferCleanup(job);
@@ -791,10 +792,12 @@ async function cleanSaveTransfer(job) {
     requestTransferCleanup(job);
     const result = await job.cleanup;
     if (result && result.ok) return;
-    log('Cancel cleanup not confirmed: ' + (result ? result.error : 'No transfer ID'), 'err');
+    log(t('transfer.cancel_cleanup_unconfirmed', 'Cancel cleanup not confirmed: {error}', {
+      error: result ? result.error : t('transfer.no_id', 'No transfer ID')
+    }), 'err');
     await new Promise(resolve => {
       job.completing = false; job.retry = resolve;
-      transferControls('Cleanup not confirmed. Check the connection, then Retry cleanup.');
+      transferControls(t('transfer.retry_cleanup_help', 'Cleanup not confirmed. Check the connection, then Retry cleanup.'));
     });
     job.cleanup = null;
   }
@@ -816,14 +819,15 @@ function upload(url, file, onProgress, respType) {
     xhr.upload.onprogress = e => {
       if (job && job.cancelled) return;
       if (e.lengthComputable) {
-        if (job) transferControls(e.loaded === e.total ? 'Upload sent — waiting for the PS5...' : 'Uploading ' + fmtB(e.loaded) + ' / ' + fmtB(e.total));
+        if (job) transferControls(e.loaded === e.total ? t('transfer.upload_sent', 'Upload sent — waiting for the PS5...')
+          : t('transfer.upload_progress', 'Uploading {loaded} / {total}', {loaded: fmtB(e.loaded), total: fmtB(e.total)}));
         if (onProgress) onProgress(e.loaded, e.total);
       }
     };
     xhr.onload = () => { done(); if (job && job.cancelled) reject(transferCancelled()); else resolve(xhr); };
-    xhr.onerror = () => { done(); reject(new Error('Network error')); };
+    xhr.onerror = () => { done(); reject(new Error(t('status.network_error', 'Network error'))); };
     xhr.onabort = () => { done(); reject(transferCancelled()); };
-    xhr.ontimeout = () => { done(); reject(new Error('Timeout')); };
+    xhr.ontimeout = () => { done(); reject(new Error(t('status.timeout', 'Timeout'))); };
     xhr.send(file);
   });
 }
@@ -881,7 +885,7 @@ function setupFolderDZ(id, fn) {
     }
     if (entries.some(entry => entry.isDirectory)) {
       if (entries.some(entry => !entry.isDirectory)) {
-        log('Drop save folders separately from loose files', 'err'); return;
+        log(t('encrypt.separate_folders', 'Drop save folders separately from loose files'), 'err'); return;
       }
       fn([], '', entries);
     } else if (e.dataTransfer.files.length) {
@@ -1165,6 +1169,7 @@ function renderGroup(g, h) {
 function renderL() {
   const ptype = platform === 'ps4' ? 'ps4' : 'ps5';
   const filtered = S.map((s, i) => ({s, i})).filter(x => x.s.type === ptype && (x.s.usb || x.s.uid === curUid));
+  updateBulkBar();
   if (!filtered.length) {
     $('svs').innerHTML = '<div class="empty">' + esc(t('saves.none', 'No {platform} saves found', {platform: ptype.toUpperCase()})) + '</div>';
     return;
@@ -1202,7 +1207,6 @@ function renderL() {
   }
 
   $('svs').innerHTML = h;
-  updateBulkBar();
 }
 
 function togG(tid, e) {
@@ -1229,20 +1233,20 @@ function renderCt() {
     c.className = 'ct ctr';
     c.innerHTML =
       '<div style="display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">'
-      + '<label for="eaid" style="font-size:12px;color:var(--dm);font-weight:600">Target Account ID:</label>'
-      + '<input id="eaid" type="text" maxlength="18" placeholder="Keep original" value="' + esc(encryptTargetAccountId) + '" '
+      + '<label for="eaid" style="font-size:12px;color:var(--dm);font-weight:600">' + t('encrypt.target_account', 'Target Account ID:') + '</label>'
+      + '<input id="eaid" type="text" maxlength="18" placeholder="' + esc(t('encrypt.keep_original', 'Keep original')) + '" value="' + esc(encryptTargetAccountId) + '" '
       + 'oninput="encryptTargetAccountId=this.value" '
       + 'style="background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:6px 10px;border-radius:8px;font-family:monospace;font-size:13px;width:180px">'
-      + '<button class="bbtn" onclick="openEncryptResign()">Resign...</button></div>'
-      + '<div style="font-size:11px;color:var(--dm);margin-bottom:16px">Blank keeps the original Account ID. Resign reads the user currently active on the PS5.</div>'
+      + '<button class="bbtn" onclick="openEncryptResign()">' + t('encrypt.resign', 'Resign...') + '</button></div>'
+      + '<div style="font-size:11px;color:var(--dm);margin-bottom:16px">' + t('encrypt.account_help', 'Blank keeps the original Account ID. Resign reads the user currently active on the PS5.') + '</div>'
       + '<div class="drop" id="dz">'
-      + '<div class="dlbl">Choose or drop save folders or ZIP archives, then press Encrypt.</div>'
+      + '<div class="dlbl">' + t('drop.encrypt', 'Choose or drop save folders or ZIP archives, then press Encrypt.') + '</div>'
       + '<button class="bbtn">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
-      + '<button class="bbtn zipbtn">Browse ZIP</button></div>'
+      + '<button class="bbtn zipbtn">' + t('drop.browse_zip', 'Browse ZIP') + '</button></div>'
       + '<div style="margin-top:16px" id="encryptSelection">'
-      + (encryptPendingSelection ? '<div class="dlbl">' + esc(encryptSelectionLabel(encryptPendingSelection)) + '</div>' : '<div class="dlbl">No save folder or ZIP selected</div>')
-      + '<button class="bbtn" style="margin:8px" onclick="startEncryptSelection()" ' + (encryptPendingSelection ? '' : 'disabled') + '>Encrypt</button>'
-      + (encryptPendingSelection ? '<button class="bbtn" onclick="clearEncryptSelection()">Clear selection</button>' : '') + '</div>';
+      + '<div class="dlbl">' + (encryptPendingSelection ? esc(encryptSelectionLabel(encryptPendingSelection)) : t('encrypt.no_selection', 'No save folder or ZIP selected')) + '</div>'
+      + '<button class="bbtn" style="margin:8px" onclick="startEncryptSelection()" ' + (encryptPendingSelection ? '' : 'disabled') + '>' + t('nav.encrypt', 'Encrypt') + '</button>'
+      + (encryptPendingSelection ? '<button class="bbtn" onclick="clearEncryptSelection()">' + t('encrypt.clear_selection', 'Clear selection') + '</button>' : '') + '</div>';
     setupFolderDZ('dz', encDrop);
 
   } else if (tab === 'resign') {
@@ -1254,7 +1258,7 @@ function renderCt() {
       + 'style="background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:6px 10px;border-radius:8px;font-family:monospace;font-size:13px;width:170px">'
       + '</div>'
       + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:16px">'
-      + '<label style="font-size:12px;color:var(--dm);font-weight:600;text-transform:uppercase;letter-spacing:.5px">User ID:</label>'
+      + '<label style="font-size:12px;color:var(--dm);font-weight:600;text-transform:uppercase;letter-spacing:.5px">' + t('resign.user_id', 'User ID') + ':</label>'
       + '<input id="ruid" type="text" maxlength="8" placeholder="' + esc(t('resign.user_id_placeholder', 'optional (uses local user)')) + '" '
       + 'style="background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:6px 10px;border-radius:8px;font-family:monospace;font-size:13px;width:240px">'
       + '</div>'
@@ -1268,8 +1272,9 @@ function renderCt() {
     c.className = 'ct ctr';
     c.innerHTML =
       '<div class="drop" id="dz">'
-      + '<div class="dlbl">' + t('drop.import', 'Drag & drop a decrypted save folder or encrypted save file to import') + '</div>'
+      + '<div class="dlbl">' + t('drop.import', 'Drop a decrypted save folder, encrypted save file or ZIP archive to import') + '</div>'
       + '<div style="font-size:11px;color:var(--dm);margin:6px 0">' + t('import.folder_hint', 'Folder: must contain sce_sys/param.sfo')
+      + '<br>' + t('import.zip_hint', 'ZIP: one or more decrypted save folders or encrypted PS5 save images')
       + '<br>' + t('import.encrypted_hint', 'Encrypted: PS4 drop image + .bin key together')
       + '<br>' + t('import.ps4_owner_hint', 'PS4: ownership recovery is attempted automatically. If incomplete, import continues with a warning.') + '</div>'
       + '<button class="bbtn" onclick="browseFolder()" style="margin-right:8px">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
@@ -1324,6 +1329,7 @@ async function renderSettings() {
   const c = $('ct');
   c.className = 'ct';
   c.innerHTML = languageSettingsHtml();
+  const cloudSettings = $('cloudSettings');
   try {
     const r = await fetch('/api/settings/cloud');
     const d = await r.json();
@@ -1341,8 +1347,7 @@ async function renderSettings() {
     const accessToken = gd.access_token || localStorage.getItem('gdrive_access_token') || '';
     const storedSa = localStorage.getItem('gdrive_service_account') || '';
     const saForTextarea = storedSa || ((gd.service_account && gd.service_account.private_key && gd.service_account.private_key !== '********') ? JSON.stringify(gd.service_account, null, 2) : '');
-    const cloudSettings = $('cloudSettings');
-    if (!cloudSettings) return;
+    if (!cloudSettings.isConnected) return;
     cloudSettings.innerHTML =
       '<div style="font-size:12px;color:var(--dm);margin-bottom:16px">' + t('settings.description', 'Cloud backup settings are saved to /data/garlic/cloud.json. Password/private-key fields show ******** when already stored.') + '</div>'
       + '<div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:16px">'
@@ -1434,8 +1439,7 @@ async function renderSettings() {
     window.autoStatusTimer = setInterval(refreshAutoStatus, 5000);
     loadDriveQueueStatus();
   } catch (e) {
-    const cloudSettings = $('cloudSettings');
-    if (cloudSettings)
+    if (cloudSettings.isConnected)
       cloudSettings.innerHTML = '<div class="empty">' + esc(t('settings.load_failed', 'Failed to load settings: {error}', {error: e.message})) + '</div>';
   }
 }
@@ -1473,7 +1477,7 @@ async function saveCloudSettings() {
       serviceAccount = JSON.parse(saText);
       localStorage.setItem('gdrive_service_account', JSON.stringify(serviceAccount, null, 2));
     } catch (e) {
-      log('Service account JSON is invalid: ' + e.message, 'err');
+      log(t('settings.service_json_invalid', 'Service account JSON is invalid: {error}', {error: e.message}), 'err');
       return;
     }
   }
@@ -1527,11 +1531,11 @@ async function saveCloudSettings() {
       body: JSON.stringify(cfg)
     });
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
-    log('Cloud settings saved', 'ok');
+    if (d.error) throw new Error(cloudConfigError(d.error));
+    log(t('settings.saved', 'Cloud settings saved'), 'ok');
     renderSettings();
   } catch (e) {
-    log('Save settings failed: ' + e.message, 'err');
+    log(t('settings.save_failed', 'Save settings failed: {error}', {error: e.message}), 'err');
   }
 }
 
@@ -1540,35 +1544,50 @@ async function testCloudSettings() {
     const r = await fetch('/api/cloud/status');
     const d = await r.json();
     if (d.config_error) {
-      log('Cloud config: ' + d.config_error, 'err');
+      log(t('cloud.config_error', 'Cloud config: {error}', {error: cloudConfigError(d.config_error)}), 'err');
       return;
     }
-    log('Cloud config OK: ' + d.provider + (d.provider === 'google_drive' ? ' / ' + d.drive_mode : ''), 'ok');
+    const provider = d.provider + (d.provider === 'google_drive' ? ' / ' + d.drive_mode : '');
+    log(t('cloud.config_ok', 'Cloud config OK: {provider}', {provider}), 'ok');
     if (d.provider === 'ftp') {
-      log('Testing FTP to ' + (d.host || '?') + ':' + (d.port || 21) + ' from PS5...');
+      log(t('cloud.testing_ftp', 'Testing FTP to {host}:{port} from PS5...', {host: d.host || '?', port: d.port || 21}));
       const tr = await fetch('/api/cloud/test_ftp');
       const td = await tr.json();
-      if (td.ok) log(td.message || 'FTP test OK', 'ok');
-      else log('FTP test failed (' + (td.stage || 'unknown') + '): ' + (td.error || 'unknown error'), 'err');
+      if (td.ok) {
+        const message = td.message === 'FTP control login and passive data port OK'
+          ? t('cloud.ftp_login_ok', td.message) : td.message;
+        log(message || t('cloud.ftp_ok', 'FTP test OK'), 'ok');
+      } else {
+        const stages = {
+          net: t('cloud.ftp_stage_net', 'net'),
+          config: t('cloud.ftp_stage_config', 'config'),
+          control: t('cloud.ftp_stage_control', 'control'),
+          passive: t('cloud.ftp_stage_passive', 'passive')
+        };
+        log(t('cloud.ftp_failed', 'FTP test failed ({stage}): {error}', {
+          stage: stages[td.stage] || td.stage || t('common.unknown', 'unknown'),
+          error: cloudConfigError(td.error) || t('common.unknown_error', 'unknown error')
+        }), 'err');
+      }
     }
   } catch (e) {
-    log('Cloud status failed: ' + e.message, 'err');
+    log(t('cloud.status_failed', 'Cloud status failed: {error}', {error: e.message}), 'err');
   }
 }
 
 async function validateDriveToken(token) {
   token = normalizeDriveToken(token);
-  if (!token) throw new Error('Add a Google Drive OAuth access token in Settings first');
+  if (!token) throw new Error(t('drive.access_token_required', 'Add a Google Drive OAuth access token in Settings first'));
   const r = await fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + encodeURIComponent(token));
   const txt = await r.text();
-  if (!r.ok) throw new Error('Google Drive token is invalid or expired. Paste a fresh OAuth access token with Drive scope.');
+  if (!r.ok) throw new Error(t('drive.access_token_invalid', 'Google Drive token is invalid or expired. Paste a fresh OAuth access token with Drive scope.'));
   let info = {};
   try { info = JSON.parse(txt || '{}'); } catch(e) {}
   const scopes = (info.scope || '').split(/\s+/);
   const okScope = scopes.includes('https://www.googleapis.com/auth/drive')
     || scopes.includes('https://www.googleapis.com/auth/drive.file')
     || scopes.includes('https://www.googleapis.com/auth/drive.appdata');
-  if (!okScope) throw new Error('Google Drive token is missing Drive scope. Use drive.file or drive scope.');
+  if (!okScope) throw new Error(t('drive.access_token_scope', 'Google Drive token is missing Drive scope. Use drive.file or drive scope.'));
   localStorage.setItem('gdrive_access_token', token);
   return info;
 }
@@ -1578,9 +1597,10 @@ async function testDriveToken() {
     const inputToken = $('setDriveAccessToken') ? $('setDriveAccessToken').value : '';
     const token = normalizeDriveToken(inputToken || localStorage.getItem('gdrive_access_token') || '');
     const info = await validateDriveToken(token);
-    log('Google Drive access token OK' + (info.expires_in ? ' (expires in ' + info.expires_in + 's)' : ''), 'ok');
+    log(info.expires_in ? t('drive.access_token_expiry', 'Google Drive access token OK (expires in {seconds}s)', {seconds: info.expires_in})
+      : t('drive.access_token_ok', 'Google Drive access token OK'), 'ok');
   } catch(e) {
-    log('Google Drive access token failed: ' + e.message, 'err');
+    log(t('drive.access_token_failed', 'Google Drive access token failed: {error}', {error: e.message}), 'err');
   }
 }
 
@@ -1645,7 +1665,7 @@ function modPow(base, exp, mod) {
 
 function derElement(bytes, off, expectedTag) {
   const tag = bytes[off++];
-  if (expectedTag !== undefined && tag !== expectedTag) throw new Error('Unsupported private key format');
+  if (expectedTag !== undefined && tag !== expectedTag) throw new Error(t('drive.private_key_format', 'Unsupported private key format'));
   let len = bytes[off++];
   if (len & 0x80) {
     const n = len & 0x7f;
@@ -1663,7 +1683,7 @@ function derInteger(bytes, off) {
 }
 
 function parsePkcs8RsaPrivateKey(pem) {
-  if (typeof BigInt === 'undefined') throw new Error('This browser needs WebCrypto or BigInt to sign service-account JWTs');
+  if (typeof BigInt === 'undefined') throw new Error(t('drive.jwt_support_required', 'This browser needs WebCrypto or BigInt to sign service-account JWTs'));
   const bytes = new Uint8Array(pemToArrayBuffer(pem));
   const root = derElement(bytes, 0, 0x30);
   let off = root.start;
@@ -1726,7 +1746,7 @@ function rsaSha256SignFallback(input, pem) {
   const digest = sha256Bytes(utf8Bytes(input));
   const prefix = [0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20];
   const tLen = prefix.length + digest.length;
-  if (key.k < tLen + 11) throw new Error('RSA key is too small');
+  if (key.k < tLen + 11) throw new Error(t('drive.rsa_key_small', 'RSA key is too small'));
   const em = new Uint8Array(key.k);
   em[0] = 0; em[1] = 1;
   em.fill(0xff, 2, key.k - tLen - 1);
@@ -1751,12 +1771,12 @@ function loadServiceAccount(cfg) {
   const gd = (cfg && cfg.google_drive) || {};
   const sa = gd.service_account || {};
   if (sa.private_key && sa.private_key !== '********') return sa;
-  throw new Error('Paste a Google service account JSON in Settings first');
+  throw new Error(t('drive.service_account_required', 'Paste a Google service account JSON in Settings first'));
 }
 
 async function serviceAccountAccessToken(cfg) {
   const sa = loadServiceAccount(cfg);
-  if (!sa.client_email || !sa.private_key) throw new Error('Service account JSON must include client_email and private_key');
+  if (!sa.client_email || !sa.private_key) throw new Error(t('drive.service_account_fields', 'Service account JSON must include client_email and private_key'));
   const tokenUri = sa.token_uri || 'https://oauth2.googleapis.com/token';
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: 'RS256', typ: 'JWT' };
@@ -1777,9 +1797,9 @@ async function serviceAccountAccessToken(cfg) {
     body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + encodeURIComponent(assertion)
   });
   const txt = await r.text();
-  if (!r.ok) throw new Error('Service account token failed: HTTP ' + r.status + ' ' + txt);
+  if (!r.ok) throw new Error(t('drive.service_token_failed', 'Service account token failed: HTTP {status} {error}', {status: r.status, error: txt}));
   const d = JSON.parse(txt || '{}');
-  if (!d.access_token) throw new Error('Service account token response did not include access_token');
+  if (!d.access_token) throw new Error(t('drive.service_token_missing', 'Service account token response did not include access_token'));
   return d.access_token;
 }
 
@@ -1826,9 +1846,9 @@ function driveOAuthCredentials(cfg) {
 
 async function oauthRefreshAccessToken(cfg) {
   const creds = driveOAuthCredentials(cfg);
-  if (!creds.clientId) throw new Error('OAuth Client ID is required');
-  if (!creds.clientSecret || creds.clientSecret === '********') throw new Error('OAuth Client Secret is required');
-  if (!creds.refreshToken || creds.refreshToken === '********') throw new Error('OAuth Refresh Token is required');
+  if (!creds.clientId) throw new Error(t('drive.client_id_required', 'OAuth Client ID is required'));
+  if (!creds.clientSecret || creds.clientSecret === '********') throw new Error(t('drive.client_secret_required', 'OAuth Client Secret is required'));
+  if (!creds.refreshToken || creds.refreshToken === '********') throw new Error(t('drive.refresh_token_required', 'OAuth Refresh Token is required'));
 
   const cacheKey = 'gdrive_oauth_cache_' + creds.clientId.slice(-8);
   const cached = sessionStorage.getItem(cacheKey);
@@ -1854,10 +1874,10 @@ async function oauthRefreshAccessToken(cfg) {
     body: body.toString()
   });
   const txt = await r.text();
-  if (!r.ok) throw new Error('OAuth refresh failed: HTTP ' + r.status + ' ' + txt);
+  if (!r.ok) throw new Error(t('drive.refresh_failed', 'OAuth refresh failed: HTTP {status} {error}', {status: r.status, error: txt}));
   let d = {};
   try { d = JSON.parse(txt || '{}'); } catch (e) {}
-  if (!d.access_token) throw new Error('OAuth refresh response did not include access_token');
+  if (!d.access_token) throw new Error(t('drive.refresh_response_missing', 'OAuth refresh response did not include access_token'));
   sessionStorage.setItem(cacheKey, JSON.stringify({
     token: d.access_token,
     expires_at: Date.now() + ((d.expires_in || 3600) - 60) * 1000
@@ -1877,7 +1897,7 @@ async function testDriveAccess() {
     const cfg = await loadCloudConfigForAction();
     const token = await driveAccessToken(cfg);
     const folderId = ($('setDriveFolder') ? $('setDriveFolder').value.trim() : ((cfg.google_drive || {}).folder_id || ''));
-    if (!folderId) throw new Error('Folder ID is required');
+    if (!folderId) throw new Error(t('drive.folder_required', 'Folder ID is required'));
     const r = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(folderId) + '?fields=id,name,mimeType,capabilities/canAddChildren&supportsAllDrives=true', {
       headers: { 'Authorization': 'Bearer ' + token }
     });
@@ -1885,21 +1905,22 @@ async function testDriveAccess() {
     if (!r.ok) {
       if (r.status === 404) {
         if (driveAuthMode(cfg) === 'oauth_refresh') {
-          throw new Error('Drive folder was not found for this OAuth account. Check the Folder ID and tokens. Google said: ' + txt);
+          throw new Error(t('drive.oauth_folder_missing', 'Drive folder was not found for this OAuth account. Check the Folder ID and tokens. Google said: {error}', {error: txt}));
         } else {
           const sa = loadServiceAccount(cfg);
-          throw new Error('Drive folder was not found or is not shared with service account '
-            + (sa.client_email || '(missing client_email)') + '. Check the Folder ID and share the folder with that email. Google said: ' + txt);
+          throw new Error(t('drive.service_folder_missing', 'Drive folder was not found or is not shared with service account {email}. Check the Folder ID and share the folder with that email. Google said: {error}', {
+            email: sa.client_email || t('drive.client_email_missing', '(missing client_email)'), error: txt
+          }));
         }
       }
-      throw new Error('Drive folder check failed: HTTP ' + r.status + ' ' + txt);
+      throw new Error(t('drive.folder_check_failed', 'Drive folder check failed: HTTP {status} {error}', {status: r.status, error: txt}));
     }
     const d = JSON.parse(txt || '{}');
-    if (d.mimeType !== 'application/vnd.google-apps.folder') throw new Error('Drive ID is not a folder: ' + (d.name || d.id));
-    if (d.capabilities && d.capabilities.canAddChildren === false) throw new Error('Drive auth can see the folder but cannot upload to it. Give this account Editor access.');
-    log('Drive auth can access folder: ' + (d.name || d.id), 'ok');
+    if (d.mimeType !== 'application/vnd.google-apps.folder') throw new Error(t('drive.not_a_folder', 'Drive ID is not a folder: {name}', {name: (d.name || d.id)}));
+    if (d.capabilities && d.capabilities.canAddChildren === false) throw new Error(t('drive.folder_read_only', 'Drive auth can see the folder but cannot upload to it. Give this account Editor access.'));
+    log(t('drive.folder_access_ok', 'Drive auth can access folder: {name}', {name: d.name || d.id}), 'ok');
   } catch(e) {
-    log('Drive access test failed: ' + e.message, 'err');
+    log(t('drive.access_failed', 'Drive access test failed: {error}', {error: e.message}), 'err');
   }
 }
 
@@ -1919,8 +1940,8 @@ function renderTB() {
     h += '<div style="font-size:16px;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'
       + (stitle ? esc(stitle) : t('saves.untitled', 'Untitled')) + '</div>';
     h += '<div style="font-size:13px;color:var(--dm);margin-top:2px">'
-      + (mtid ? 'Title ID: <b style="color:var(--tx)">' + esc(mtid) + '</b>  ' : '')
-      + (aid ? 'Account ID: <b style="color:var(--tx)">' + esc(aid) + '</b>' : '')
+      + (mtid ? t('saves.title_id', 'Title ID') + ': <b style="color:var(--tx)">' + esc(mtid) + '</b>  ' : '')
+      + (aid ? t('saves.account_id', 'Account ID') + ': <b style="color:var(--tx)">' + esc(aid) + '</b>' : '')
       + '</div>';
     h += (mpt ? '<div style="font-size:11px;color:var(--dm);margin-top:2px;opacity:.5">FTP: ' + esc(mpt) + '</div>' : '');
     h += '</div>';
@@ -1970,7 +1991,7 @@ async function collectEncryptedSaves(files) {
   for (const imgFile of all.filter(f => !/\.bin$/i.test(f.name))) {
     const hdr = new Uint8Array(await imgFile.slice(0, 1).arrayBuffer());
     const isPS4 = hdr[0] === 0x01;
-    let error = hdr[0] !== 0x01 && hdr[0] !== 0x02 ? 'Unsupported save image' : '';
+    let error = hdr[0] !== 0x01 && hdr[0] !== 0x02 ? t('transfer.unsupported_image', 'Unsupported save image') : '';
     let binFile = null;
     if (isPS4) {
       const path = pathOf(imgFile);
@@ -1979,12 +2000,12 @@ async function collectEncryptedSaves(files) {
       const expected = (path.slice(0, slash) + base + '.bin').toLowerCase();
       const matches = keys.filter(f => pathOf(f).toLowerCase() === expected);
       if (matches.length === 1) { binFile = matches[0]; used.add(binFile); }
-      else error = matches.length ? 'Ambiguous .bin key for ' + base : 'Missing matching key: ' + base + '.bin';
+      else error = matches.length ? t('transfer.ambiguous_key', 'Ambiguous .bin key for {name}', {name: base}) : t('transfer.missing_key', 'Missing matching key: {name}.bin', {name: base});
     }
     saves.push({imgFile, binFile, isPS4, error});
   }
   for (const key of keys) {
-    if (!used.has(key)) log('Unmatched key: ' + pathOf(key), 'err');
+    if (!used.has(key)) log(t('transfer.unmatched_key', 'Unmatched key: {name}', {name: pathOf(key)}), 'err');
   }
   return saves;
 }
@@ -1992,15 +2013,15 @@ async function collectEncryptedSaves(files) {
 /* Fetch the entire result before the next save overwrites the payload's temp files. */
 async function fetchSaveResult(url, withMetadata = false) {
   const r = await transferFetch(url);
-  if (!r.ok) throw new Error('Download failed: HTTP ' + r.status);
+  if (!r.ok) throw new Error(t('transfer.download_http', 'Download failed: HTTP {status}', {status: r.status}));
   if ((r.headers.get('Content-Type') || '').includes('application/json')) {
     const d = await r.json();
-    throw new Error(d.error || 'Download failed');
+    throw new Error(d.error || t('transfer.download_failed', 'Download failed'));
   }
   const blob = await r.blob();
   checkSaveTransfer();
   const warning = (r.headers.get('X-Garlic-Warning') || '').trim().slice(0, 1024);
-  if (warning) log('Download warning: ' + warning, 'warn');
+  if (warning) log(t('transfer.download_warning', 'Download warning: {warning}', {warning}), 'warn');
   return withMetadata ? {blob, warning} : blob;
 }
 
@@ -2017,23 +2038,30 @@ async function downloadSaveResult(url, name) {
 async function unmountUploadedSave() {
   const r = await transferFetch('/api/unmount');
   const d = await r.json();
-  if (!r.ok || d.error || d.ok !== true) throw new Error(d.error || 'Unmount was not confirmed');
+  if (!r.ok || d.error || d.ok !== true) throw new Error(d.error || t('transfer.unmount_unconfirmed', 'Unmount was not confirmed'));
 }
 
 async function uploadSaveKey(binFile) {
-  log('Uploading PS4 sealed key ' + binFile.name + '...');
+  log(t('status.uploading_key', 'Uploading PS4 sealed key {name}...', {name: binFile.name}));
   const xhr = await upload('/api/upload_key', binFile);
-  if (xhr.status !== 200) throw new Error('Failed to upload .bin key');
+  if (xhr.status !== 200) throw new Error(t('status.upload_key_failed', 'Failed to upload .bin key'));
   const d = JSON.parse(xhr.responseText);
-  if (!d.ok) throw new Error(d.error || 'Failed to upload .bin key');
+  if (!d.ok) throw new Error(d.error || t('status.upload_key_failed', 'Failed to upload .bin key'));
+}
+
+function saveBatchSummary(operation, succeeded, failed, skipped, warnings) {
+  const counts = {operation, succeeded, failed, skipped, warnings};
+  return warnings ? t('transfer.summary_warnings', '{operation}: {succeeded} succeeded, {failed} failed, {skipped} skipped, {warnings} with warnings', counts)
+    : t('transfer.summary', '{operation}: {succeeded} succeeded, {failed} failed, {skipped} skipped', counts);
 }
 
 async function runSaveBatch(files, label, process, prepare = collectEncryptedSaves, finish) {
   if (label !== 'Encrypt' && label !== 'Decrypt') return runSaveBatchLegacy(files, label, process, prepare, finish);
   if (bsy || !files || !files.length) return;
   bsy = true;
-  const job = {label, id: '', cancelled: false, completing: false, cleanup: null, retry: null,
-    status: label + ' — preparing...', xhrs: new Set(), controllers: new Set()};
+  const operation = label === 'Encrypt' ? t('nav.encrypt', 'Encrypt') : t('nav.decrypt', 'Decrypt');
+  const job = {label: operation, id: '', cancelled: false, completing: false, cleanup: null, retry: null,
+    status: t('transfer.preparing', '{operation} — preparing...', {operation}), xhrs: new Set(), controllers: new Set()};
   activeSaveTransfer = job; transferControls(); renderTB();
   let saves = [], succeeded = 0, failed = 0, skipped = 0, stopped = null;
   const warnings = [];
@@ -2042,15 +2070,18 @@ async function runSaveBatch(files, label, process, prepare = collectEncryptedSav
      * cancellation before any save request is started. */
     const begin = await fetch('/api/transfer_begin', {method: 'POST'});
     const opened = await begin.json();
-    if (!begin.ok || !opened.ok || !/^[0-9a-f]{16}$/.test(opened.id || '')) throw new Error(opened.error || 'Could not begin transfer');
+    if (!begin.ok || !opened.ok || !/^[0-9a-f]{16}$/.test(opened.id || '')) throw new Error(opened.error || t('transfer.begin_failed', 'Could not begin transfer'));
     job.id = opened.id; checkSaveTransfer(job);
     saves = await prepare(files); checkSaveTransfer(job);
-    if (!saves.length) throw new Error('No save image found');
+    if (!saves.length) throw new Error(t('transfer.no_image', 'No save image found'));
     for (let i = 0; i < saves.length; i++) {
       checkSaveTransfer(job);
       const save = saves[i];
-      transferControls(label + ' (' + (i + 1) + '/' + saves.length + '): ' + save.imgFile.name);
-      log(label + ' (' + (i + 1) + '/' + saves.length + '): ' + save.imgFile.name);
+      const progress = t('transfer.save_progress', '{operation} ({index}/{total}): {name}', {
+        operation, index: i + 1, total: saves.length, name: save.imgFile.name
+      });
+      transferControls(progress);
+      log(progress);
       if (save.error) { failed++; log(save.imgFile.name + ': ' + save.error, 'err'); continue; }
       try {
         const result = await process(save, saves.length > 1); checkSaveTransfer(job);
@@ -2065,11 +2096,11 @@ async function runSaveBatch(files, label, process, prepare = collectEncryptedSav
           await unmountUploadedSave();
         } catch (cleanupError) {
           if (job.cancelled) throw transferCancelled();
-          const detail = cleanupError && cleanupError.message ? cleanupError.message : 'Cleanup was not confirmed';
-          log('Cleanup after ' + save.imgFile.name + ' failed: ' + detail, 'err');
+          const detail = cleanupError && cleanupError.message ? cleanupError.message : t('transfer.cleanup_unconfirmed', 'Cleanup was not confirmed');
+          log(t('transfer.save_cleanup_failed', 'Cleanup after {name} failed: {error}', {name: save.imgFile.name, error: detail}), 'err');
           /* Preserve the first error and stop the batch before another save
            * can reuse uncertain native mount/temp state. */
-          throw new Error(e.message + '; cleanup failed: ' + detail);
+          throw new Error(t('transfer.cleanup_failed', '{error}; cleanup failed: {detail}', {error: e.message, detail}));
         }
       }
     }
@@ -2084,17 +2115,17 @@ async function runSaveBatch(files, label, process, prepare = collectEncryptedSav
       job.cancelled = true;
       for (const xhr of job.xhrs) xhr.abort();
       for (const controller of job.controllers) controller.abort();
-      transferControls('Stopping — waiting for the PS5 to clean temporary output...');
+      transferControls(t('transfer.waiting_for_stop', 'Stopping — waiting for the PS5 to clean temporary output...'));
       await cleanSaveTransfer(job);
       mt = false; cf = []; aid = ''; stitle = ''; mtid = ''; mpt = '';
     } else {
-      job.completing = true; transferControls('Finishing...');
+      job.completing = true; transferControls(t('transfer.finishing', 'Finishing...'));
       try {
         const r = await fetch('/api/transfer_end', {method: 'POST', headers: transferHeaders(job)});
-        const d = await r.json(); if (!r.ok || !d.ok) throw new Error(d.error || 'Transfer finish was not confirmed');
+        const d = await r.json(); if (!r.ok || !d.ok) throw new Error(d.error || t('transfer.finish_unconfirmed', 'Transfer finish was not confirmed'));
       } catch (e) {
         stopped = e; job.cancelled = true; job.completing = false;
-        transferControls('Finishing cleanup...'); await cleanSaveTransfer(job);
+        transferControls(t('transfer.finishing_cleanup', 'Finishing cleanup...')); await cleanSaveTransfer(job);
       }
     }
   }
@@ -2103,31 +2134,38 @@ async function runSaveBatch(files, label, process, prepare = collectEncryptedSav
     const cancelledByUser = job.userCancelled;
     if (cancelledByUser) {
       skipped += Math.max(0, saves.length - succeeded - failed - skipped);
-      const message = label + ' cancelled: ' + succeeded + ' succeeded, ' + failed + ' failed, ' + skipped + ' skipped. Temporary output discarded.';
+      const message = t('transfer.cancelled_summary', '{operation} cancelled: {succeeded} succeeded, {failed} failed, {skipped} skipped. Temporary output discarded.', {
+        operation, succeeded, failed, skipped
+      });
       log(message, 'warn');
-      $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + esc(message) + '</div><button class="bbtn" onclick="renderCt()">Done</button></div>';
-    } else { log(label + ' stopped: ' + (stopped ? stopped.message : 'Cancelled'), 'err'); renderCt(); }
+      $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + esc(message) + '</div><button class="bbtn" onclick="renderCt()">' + t('status.done', 'Done') + '</button></div>';
+    } else {
+      log(t('transfer.stopped', '{operation} stopped: {error}', {operation, error: stopped ? stopped.message : t('transfer.cancelled', 'Cancelled')}), 'err');
+      renderCt();
+    }
   } else if (saves.length > 1 || failed || skipped || warnings.length) {
-    const message = label + ': ' + succeeded + ' succeeded, ' + failed + ' failed, ' + skipped + ' skipped'
-      + (warnings.length ? ', ' + warnings.length + ' with warnings' : '');
+    const message = saveBatchSummary(operation, succeeded, failed, skipped, warnings.length);
     log(message, failed ? 'err' : warnings.length ? 'warn' : 'ok');
     $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + esc(message) + '</div>'
       + warnings.map(w => '<div style="color:#c89b00;margin:8px">' + esc(w) + '</div>').join('')
-      + '<button class="bbtn" onclick="renderCt()">Done</button></div>';
+      + '<button class="bbtn" onclick="renderCt()">' + t('status.done', 'Done') + '</button></div>';
   }
 }
 
 async function runSaveBatchLegacy(files, label, process, prepare = collectEncryptedSaves, finish) {
   if (bsy || !files || !files.length) return;
   bsy = true;
+  const operation = label === 'Resign' ? t('nav.resign', 'Resign') : t('nav.import', 'Import');
   let succeeded = 0, failed = 0, skipped = 0;
   const warnings = [];
   try {
     const saves = await prepare(files);
-    if (!saves.length) { log('No save image found', 'err'); return; }
+    if (!saves.length) { log(t('transfer.no_image', 'No save image found'), 'err'); return; }
     for (let i = 0; i < saves.length; i++) {
       const save = saves[i];
-      log(label + ' (' + (i + 1) + '/' + saves.length + '): ' + save.imgFile.name);
+      log(t('transfer.save_progress', '{operation} ({index}/{total}): {name}', {
+        operation, index: i + 1, total: saves.length, name: save.imgFile.name
+      }));
       try {
         if (save.error) { failed++; log(save.imgFile.name + ': ' + save.error, 'err'); continue; }
         const result = await process(save, saves.length > 1);
@@ -2144,15 +2182,14 @@ async function runSaveBatchLegacy(files, label, process, prepare = collectEncryp
     }
     if (finish) await finish();
     if (saves.length > 1 || failed || skipped || warnings.length) {
-      const summary = label + ': ' + succeeded + ' succeeded, ' + failed + ' failed, ' + skipped + ' skipped'
-        + (warnings.length ? ', ' + warnings.length + ' with warnings' : '');
+      const summary = saveBatchSummary(operation, succeeded, failed, skipped, warnings.length);
       log(summary, failed ? 'err' : warnings.length ? 'warn' : 'ok');
       $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + esc(summary) + '</div>'
         + warnings.map(w => '<div style="color:#c89b00;margin:8px">' + esc(w) + '</div>').join('')
         + '<button class="bbtn" onclick="renderCt()">' + t('status.done', 'Done') + '</button></div>';
     }
   } catch (e) {
-    log(label + ' stopped: ' + e.message, 'err');
+    log(t('transfer.stopped', '{operation} stopped: {error}', {operation, error: e.message}), 'err');
     renderCt();
   } finally {
     bsy = false;
@@ -2161,13 +2198,13 @@ async function runSaveBatchLegacy(files, label, process, prepare = collectEncryp
 
 function runFolderSaves(files, folderName, entries, label, process) {
   return runSaveBatch(entries || files, label, save => process(save.files, save.folderName), async () => {
-    if (!entries) return [{imgFile: {name: folderName || 'Save folder'}, files, folderName}];
+    if (!entries) return [{imgFile: {name: folderName || t('encrypt.save_folder', 'Save folder')}, files, folderName}];
     const saves = [];
     for (const entry of entries) {
       try {
         const all = await readEntryRecursive(entry, '');
         saves.push({imgFile: {name: entry.name}, files: all, folderName: entry.name,
-          error: all.length ? '' : 'Folder is empty'});
+          error: all.length ? '' : t('file.folder_empty', 'Folder is empty')});
       } catch (e) {
         saves.push({imgFile: {name: entry.name}, error: e.message});
       }
@@ -2186,11 +2223,11 @@ function createDecryptArchive() {
     async add(blob, folder) {
       const tail = new DataView(await blob.slice(-22).arrayBuffer());
       if (tail.byteLength !== 22 || tail.getUint32(0, true) !== 0x06054b50)
-        throw new Error('Invalid decrypted ZIP');
+        throw new Error(t('decrypt.zip_invalid', 'Invalid decrypted ZIP'));
       const entries = tail.getUint16(10, true), cdSize = tail.getUint32(12, true);
       const cdOffset = tail.getUint32(16, true);
       if (count + entries > 65535 || cdOffset + cdSize !== blob.size - 22)
-        throw new Error('Decrypted ZIP exceeds supported limits');
+        throw new Error(t('decrypt.zip_limits', 'Decrypted ZIP exceeds supported limits'));
       const cd = new DataView(await blob.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
       const base = folder.replace(/[\\/]/g, '_') || 'save';
       folder = base;
@@ -2199,26 +2236,26 @@ function createDecryptArchive() {
       let nextOffset = offset, pos = 0;
       for (let i = 0; i < entries; i++) {
         if (pos + 46 > cd.byteLength || cd.getUint32(pos, true) !== 0x02014b50)
-          throw new Error('Invalid decrypted ZIP directory');
+          throw new Error(t('decrypt.zip_directory', 'Invalid decrypted ZIP directory'));
         const nameLen = cd.getUint16(pos + 28, true), extraLen = cd.getUint16(pos + 30, true);
         const commentLen = cd.getUint16(pos + 32, true), size = cd.getUint32(pos + 20, true);
         const localOffset = cd.getUint32(pos + 42, true);
         if (pos + 46 + nameLen + extraLen + commentLen > cd.byteLength || cd.getUint16(pos + 10, true) !== 0)
-          throw new Error('Unsupported decrypted ZIP entry');
+          throw new Error(t('decrypt.zip_entry_unsupported', 'Unsupported decrypted ZIP entry'));
         const originalName = new Uint8Array(cd.buffer, pos + 46, nameLen);
         const path = new TextDecoder().decode(originalName);
         if (path.startsWith('/') || path.includes('\\') || path.split('/').some(p => p === '..' || p === '.'))
-          throw new Error('Invalid decrypted ZIP path');
+          throw new Error(t('decrypt.zip_path', 'Invalid decrypted ZIP path'));
         const sidecar = /^(?:chives\.json|PS5PARAM|PS5PARAM_SIZE|PS5KEY|PS5IMAGE)$/i.test(path);
         const outputPath = sidecar ? (folder === base ? path : folder + '/' + path)
           : path.startsWith(base + '/') ? folder + path.slice(base.length) : folder + '/' + path;
         const name = new TextEncoder().encode(outputPath);
         const local = new DataView(await blob.slice(localOffset, localOffset + 30).arrayBuffer());
         if (local.byteLength !== 30 || local.getUint32(0, true) !== 0x04034b50)
-          throw new Error('Invalid decrypted ZIP entry');
+          throw new Error(t('decrypt.zip_entry', 'Invalid decrypted ZIP entry'));
         const dataOffset = localOffset + 30 + local.getUint16(26, true) + local.getUint16(28, true);
         if (dataOffset + size > cdOffset || name.length > 65535 || nextOffset + 30 + name.length + size > 0xffffffff)
-          throw new Error('Decrypted ZIP exceeds supported limits');
+          throw new Error(t('decrypt.zip_limits', 'Decrypted ZIP exceeds supported limits'));
         local.setUint16(6, 0x800, true);
         local.setUint16(26, name.length, true);
         local.setUint16(28, 0, true);
@@ -2241,7 +2278,7 @@ function createDecryptArchive() {
     },
     build() {
       const cd = new Blob(directory);
-      if (offset + cd.size + 22 > 0xffffffff) throw new Error('Combined ZIP exceeds 4 GB');
+      if (offset + cd.size + 22 > 0xffffffff) throw new Error(t('decrypt.zip_combined_limit', 'Combined ZIP exceeds 4 GB'));
       const end = new DataView(new ArrayBuffer(22));
       end.setUint32(0, 0x06054b50, true);
       end.setUint16(8, count, true);
@@ -2267,7 +2304,7 @@ async function decDrop(files) {
     if (completed) {
       const name = (titleId || 'CUSAXXXXX') + '_dec.zip';
       dl(archive.build(), name);
-      log('Downloaded ' + name + ' (' + completed + ' saves)', 'ok');
+      log(t('decrypt.downloaded', 'Downloaded {name} ({count} saves)', {name, count: completed}), 'ok');
     }
   });
 }
@@ -2279,7 +2316,7 @@ async function decDropOne(save, batch) {
   if (isPS4 && binFile) {
     await uploadSaveKey(binFile);
   }
-  log('Uploading ' + imgFile.name + ' (' + fmtB(imgFile.size) + ')...');
+  log(t('status.uploading_sized', 'Uploading {name} ({size})...', {name: imgFile.name, size: fmtB(imgFile.size)}));
   const decUrl = '/api/decrypt_upload?name=' + encodeURIComponent(imgFile.name) + (isPS4 ? '&ps4=1' : '');
   const xhr = await upload(decUrl, imgFile, (loaded, total) => {
     const pct = Math.round(loaded * 100 / total);
@@ -2287,11 +2324,11 @@ async function decDropOne(save, batch) {
   });
   if (xhr.status !== 200) {
     const d = JSON.parse(xhr.responseText);
-    throw new Error(d.error || 'Failed');
+    throw new Error(d.error || t('status.operation_failed', 'Failed'));
   }
   const d = JSON.parse(xhr.responseText);
   if (d.error) throw new Error(d.error);
-  log(batch ? 'Mounted — collecting decrypted files' : 'Mounted — click Download to save decrypted files', 'ok');
+  log(batch ? t('decrypt.mounted_batch', 'Mounted — collecting decrypted files') : t('status.decrypt_mounted', 'Mounted — click Download to save decrypted files'), 'ok');
   const name = imgFile.name + '_dec.zip';
   if (batch) {
     const blob = await fetchSaveResult('/api/download');
@@ -2310,10 +2347,10 @@ async function detectEncryptPlatform(files) {
     const path = (f._path || f.webkitRelativePath || f.name).replace(/\\/g, '/');
     return /(?:^|\/)sce_sys\/param\.sfo$/i.test(path);
   });
-  if (sfos.length !== 1) throw new Error('Folder must contain one sce_sys/param.sfo');
+  if (sfos.length !== 1) throw new Error(t('encrypt.one_sfo_required', 'Folder must contain one sce_sys/param.sfo'));
   const bytes = new Uint8Array(await sfos[0].arrayBuffer());
   const view = new DataView(bytes.buffer);
-  const invalid = () => { throw new Error('Invalid param.sfo'); };
+  const invalid = () => { throw new Error(t('encrypt.sfo_invalid', 'Invalid param.sfo')); };
   if (bytes.length < 20 || view.getUint32(0, true) !== 0x46535000) invalid();
   const keyOffset = view.getUint32(8, true), dataOffset = view.getUint32(12, true);
   const count = view.getUint32(16, true);
@@ -2342,19 +2379,19 @@ async function detectEncryptPlatform(files) {
     }
   }
   if (!/^(CUSA|PPSA)\d{5}$/.test(titleId))
-    throw new Error('param.sfo TITLE_ID must be CUSAxxxxx (PS4) or PPSAxxxxx (PS5)');
+    throw new Error(t('encrypt.sfo_title_invalid', 'param.sfo TITLE_ID must be CUSAxxxxx (PS4) or PPSAxxxxx (PS5)'));
   const isPS4 = titleId.startsWith('CUSA');
   if (!isPS4 && (!savedataBlocks || savedataBlocks + systemBlocks > Number.MAX_SAFE_INTEGER))
-    throw new Error('param.sfo has invalid save block counts');
+    throw new Error(t('encrypt.sfo_blocks_invalid', 'param.sfo has invalid save block counts'));
   return {titleId, isPS4, savedataBlocks, systemBlocks};
 }
 
 function normalizeEncryptAccountId(value) {
-  if (typeof value !== 'string') throw new Error('Account ID must contain exactly 16 hexadecimal digits');
+  if (typeof value !== 'string') throw new Error(t('encrypt.account_invalid', 'Account ID must contain exactly 16 hexadecimal digits'));
   const text = value.trim();
   if (!text) return '';
   const hex = text.replace(/^0x/i, '');
-  if (!/^[0-9a-f]{16}$/i.test(hex)) throw new Error('Account ID must contain exactly 16 hexadecimal digits');
+  if (!/^[0-9a-f]{16}$/i.test(hex)) throw new Error(t('encrypt.account_invalid', 'Account ID must contain exactly 16 hexadecimal digits'));
   return hex.toUpperCase();
 }
 
@@ -2365,9 +2402,15 @@ function rememberEncryptAccountId() {
 }
 
 function encryptSelectionLabel(selection) {
-  if (selection.zipFiles) return selection.zipFiles.length + ' ZIP archive(s): ' + selection.zipFiles.map(f => f.name).join(', ');
-  if (selection.entries) return selection.entries.length + ' save folder(s): ' + selection.entries.map(e => e.name).join(', ');
-  return (selection.folderName || 'Save folder') + ' — ' + selection.files.length + ' file(s)';
+  if (selection.zipFiles) return t('encrypt.zips_selected', '{count} ZIP archive(s): {names}', {
+    count: selection.zipFiles.length, names: selection.zipFiles.map(f => f.name).join(', ')
+  });
+  if (selection.entries) return t('encrypt.folders_selected', '{count} save folder(s): {names}', {
+    count: selection.entries.length, names: selection.entries.map(e => e.name).join(', ')
+  });
+  return t('encrypt.folder_selected', '{folder} — {count} file(s)', {
+    folder: selection.folderName || t('encrypt.save_folder', 'Save folder'), count: selection.files.length
+  });
 }
 
 /* Choosing files is read-only. The explicit Encrypt button starts the job. */
@@ -2375,12 +2418,12 @@ async function encDrop(files, folderName, entries) {
   if (bsy || activeSaveTransfer || encryptResignDialog) return;
   const selectedFiles = Array.from(files || []);
   const selectedEntries = entries && entries.length ? Array.from(entries) : null;
-  if (!selectedFiles.length && !selectedEntries) { log('Choose a save folder or ZIP first', 'err'); return; }
+  if (!selectedFiles.length && !selectedEntries) { log(t('encrypt.selection_required', 'Choose a save folder or ZIP first'), 'err'); return; }
   rememberEncryptAccountId();
   if (!selectedEntries && !folderName && selectedFiles.length) {
     const zips = selectedFiles.filter(f => /\.zip$/i.test(f.name));
     if (zips.length !== selectedFiles.length) {
-      log('Drop ZIP archives separately from loose save files', 'err'); return;
+      log(t('encrypt.separate_zips', 'Drop ZIP archives separately from loose save files'), 'err'); return;
     }
     encryptPendingSelection = {zipFiles: zips};
   } else encryptPendingSelection = {files: selectedFiles, folderName: folderName || '', entries: selectedEntries};
@@ -2425,17 +2468,17 @@ async function openEncryptResign() {
   const m = document.createElement('div');
   m.className = 'modal-bg';
   m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="encryptResignTitle" style="max-width:440px;width:calc(100% - 32px)">'
-    + '<h3 id="encryptResignTitle">Resign during Encrypt</h3>'
-    + '<p>The current user is the profile active on the PS5.</p>'
-    + '<div id="encryptResignCurrent" role="status" style="font-size:12px;margin-bottom:14px;white-space:pre-wrap;word-break:break-word">Reading current PS5 account...</div>'
-    + '<label for="encryptResignTarget" style="font-size:12px">Target PSN Account ID</label>'
+    + '<h3 id="encryptResignTitle">' + t('encrypt.resign_title', 'Resign during Encrypt') + '</h3>'
+    + '<p>' + t('encrypt.current_profile_help', 'The current user is the profile active on the PS5.') + '</p>'
+    + '<div id="encryptResignCurrent" role="status" style="font-size:12px;margin-bottom:14px;white-space:pre-wrap;word-break:break-word">' + t('encrypt.account_loading', 'Reading current PS5 account...') + '</div>'
+    + '<label for="encryptResignTarget" style="font-size:12px">' + t('encrypt.target_psn', 'Target PSN Account ID') + '</label>'
     + '<input id="encryptResignTarget" maxlength="18" type="text" spellcheck="false" autocomplete="off" '
     + 'style="box-sizing:border-box;width:100%;margin:6px 0 12px;padding:8px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:8px;font-family:monospace">'
     + '<div id="encryptResignError" role="alert" style="color:var(--er);font-size:12px;margin-bottom:12px"></div>'
     + '<div class="btns" style="flex-wrap:wrap">'
-    + '<button class="mbtn-s" id="encryptResignCancel">Cancel</button>'
-    + '<button class="mbtn-s" id="encryptResignKeep">Keep original</button>'
-    + '<button class="btn grn" id="encryptResignUse">Use this ID</button></div></div>';
+    + '<button class="mbtn-s" id="encryptResignCancel">' + t('common.cancel', 'Cancel') + '</button>'
+    + '<button class="mbtn-s" id="encryptResignKeep">' + t('encrypt.keep_original', 'Keep original') + '</button>'
+    + '<button class="btn grn" id="encryptResignUse">' + t('encrypt.use_account', 'Use this ID') + '</button></div></div>';
   document.body.appendChild(m);
   const input = m.querySelector('#encryptResignTarget');
   const current = m.querySelector('#encryptResignCurrent');
@@ -2457,32 +2500,36 @@ async function openEncryptResign() {
     if (!live() || bsy || activeSaveTransfer) return;
     try {
       const target = normalizeEncryptAccountId(input.value);
-      if (!target) throw new Error('Enter an Account ID or choose Keep original');
+      if (!target) throw new Error(t('encrypt.account_required', 'Enter an Account ID or choose Keep original'));
       apply(target);
     } catch (e) { error.textContent = e.message; }
   };
   dialog.keydown = e => { if (e.key === 'Escape' && live()) { e.preventDefault(); closeEncryptResignDialog(); } };
   document.addEventListener('keydown', dialog.keydown);
   input.focus();
+  const accountReadError = t('encrypt.account_read_error', 'Cannot read the current PS5 account. Enter an Account ID manually or cancel.');
+  const invalidAccountError = t('encrypt.invalid_account', 'The PS5 returned invalid account information. Enter an Account ID manually or cancel.');
   try {
     const r = await fetch('/api/account_current', {signal: dialog.controller.signal, cache: 'no-store'});
     const d = await r.json();
     if (!live()) return;
-    if (!r.ok || !d || d.ok !== true) throw new Error('Cannot read the current PS5 account. Enter an Account ID manually or cancel.');
+    if (!r.ok || !d || d.ok !== true) throw new Error(accountReadError);
     if (typeof d.user_id !== 'string' || !/^[0-9a-f]{8}$/i.test(d.user_id)
         || typeof d.user_name !== 'string' || !d.user_name || d.user_name.length > 128
         || typeof d.account_id !== 'string' || !/^[0-9a-f]{16}$/i.test(d.account_id))
-      throw new Error('The PS5 returned invalid account information. Enter an Account ID manually or cancel.');
+      throw new Error(invalidAccountError);
     const account = d.account_id.toUpperCase();
-    current.textContent = d.user_name + ' (User ' + d.user_id.toUpperCase() + ')\nCurrent PSN Account ID: ' + account;
+    current.textContent = t('encrypt.current_account', '{name} (User {userId})\nCurrent PSN Account ID: {account}', {
+      name: d.user_name, userId: d.user_id.toUpperCase(), account
+    });
     if (!dialog.edited && !initialTarget) input.value = account;
   } catch (e) {
     if (!live()) return;
-    current.textContent = e.name === 'AbortError' ? 'Account lookup cancelled.' : 'Current PS5 account unavailable.';
-    error.textContent = e.name === 'AbortError' ? 'Enter an Account ID manually or cancel.'
-      : (e.message === 'Cannot read the current PS5 account. Enter an Account ID manually or cancel.'
-         || e.message === 'The PS5 returned invalid account information. Enter an Account ID manually or cancel.'
-        ? e.message : 'Could not read the current PS5 account. Enter an Account ID manually or cancel.');
+    current.textContent = e.name === 'AbortError' ? t('encrypt.account_cancelled', 'Account lookup cancelled.')
+      : t('encrypt.account_unavailable', 'Current PS5 account unavailable.');
+    error.textContent = e.name === 'AbortError' ? t('encrypt.account_manually', 'Enter an Account ID manually or cancel.')
+      : e.message === accountReadError || e.message === invalidAccountError ? e.message
+      : t('encrypt.account_fetch_failed', 'Could not read the current PS5 account. Enter an Account ID manually or cancel.');
   }
 }
 
@@ -2505,32 +2552,32 @@ async function preparePfsFiles(files, titleId, isPS4, sfoGeometry) {
     && pfs.mode_raw === 13 && pfs.backup_header_count === 1
     && Number.isSafeInteger(size) && size === pfs.block_count * pfs.block_size_bytes;
   const sidecars = files.filter(f => name(f) === 'chives.json');
-  if (sidecars.length > 1) throw new Error('Save folder contains more than one chives.json');
+  if (sidecars.length > 1) throw new Error(t('encrypt.duplicate_chives', 'Save folder contains more than one chives.json'));
   let info = null;
   if (sidecars.length) {
-    if (isPS4) throw new Error('chives.json geometry restore is supported for PS5 saves only');
+    if (isPS4) throw new Error(t('encrypt.chives_ps5_only', 'chives.json geometry restore is supported for PS5 saves only'));
     if (!sidecars[0].size || sidecars[0].size > 8192)
-      throw new Error('chives.json must contain at most 8192 bytes');
+      throw new Error(t('encrypt.chives_too_large', 'chives.json must contain at most 8192 bytes'));
     try { info = JSON.parse(await sidecars[0].text()); }
-    catch (_) { throw new Error('Invalid chives.json'); }
+    catch (_) { throw new Error(t('encrypt.invalid_chives', 'Invalid chives.json')); }
     if (!info || Array.isArray(info) || info.schema_version !== 1 || info.platform !== 'PS5')
-      throw new Error('chives.json schema or platform does not match this save');
+      throw new Error(t('encrypt.chives_mismatch', 'chives.json schema or platform does not match this save'));
     if (info.title_id && info.title_id !== titleId)
-      throw new Error('chives.json title_id does not match param.sfo');
+      throw new Error(t('encrypt.chives_title_mismatch', 'chives.json title_id does not match param.sfo'));
   }
   const encryptedName = info && info.encrypted_name !== undefined ? info.encrypted_name : '';
   if (typeof encryptedName !== 'string' || encryptedName.length > 255 ||
       (encryptedName && (!/^[^/\\:\x00-\x1f]+$/.test(encryptedName) || encryptedName === '.' || encryptedName === '..')))
-    throw new Error('chives.json encrypted_name must be a file basename');
+    throw new Error(t('encrypt.chives_name_invalid', 'chives.json encrypted_name must be a file basename'));
   const images = isPS4 ? [] : files.filter(f => name(f) === 'ps5image');
-  if (images.length > 1) throw new Error('Save folder contains more than one PS5IMAGE');
+  if (images.length > 1) throw new Error(t('encrypt.duplicate_image', 'Save folder contains more than one PS5IMAGE'));
   if (images.length) {
     const image = images[0];
     const prefix = await image.slice(0, 0x370).arrayBuffer();
-    if (prefix.byteLength !== 0x370) throw new Error('PS5IMAGE header is truncated');
+    if (prefix.byteLength !== 0x370) throw new Error(t('encrypt.image_truncated', 'PS5IMAGE header is truncated'));
     const v = new DataView(prefix);
     const u64 = off => { const n = v.getBigUint64(off, true);
-      if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('PS5IMAGE geometry exceeds supported range');
+      if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(t('encrypt.image_geometry_range', 'PS5IMAGE geometry exceeds supported range'));
       return Number(n); };
     const pfs = {version: u64(0), block_size_bytes: v.getUint32(0x20,true),
       block_count: u64(0x38), mode_raw: v.getUint16(0x1c,true),
@@ -2539,13 +2586,13 @@ async function preparePfsFiles(files, titleId, isPS4, sfoGeometry) {
         pfs.fs_ext >= pfs.block_count ||
         (pfs.fs_ext === 0 && !supportedLegacyGeometry(pfs, image.size)) ||
         image.size !== pfs.block_count * pfs.block_size_bytes)
-      throw new Error('PS5IMAGE does not have supported native geometry');
+      throw new Error(t('encrypt.image_geometry_unsupported', 'PS5IMAGE does not have supported native geometry'));
     if (info) {
       if (!info.pfs || ['version','block_size_bytes','block_count','backup_header_count'].some(k => info.pfs[k] !== pfs[k]) ||
           (info.pfs.fs_ext !== undefined && info.pfs.fs_ext !== pfs.fs_ext) ||
           (pfs.fs_ext === 0 && (info.pfs.mode_raw !== pfs.mode_raw ||
             info.original_image_size_bytes !== image.size)))
-        throw new Error('PS5IMAGE and chives.json geometry do not match');
+        throw new Error(t('encrypt.image_chives_mismatch', 'PS5IMAGE and chives.json geometry do not match'));
       info.pfs.fs_ext = pfs.fs_ext;
     } else info = {schema_version:1, platform:'PS5', title_id:titleId,
       original_image_size_bytes:image.size, pfs};
@@ -2562,15 +2609,15 @@ async function preparePfsFiles(files, titleId, isPS4, sfoGeometry) {
       info = {schema_version:1, platform:'PS5', title_id:titleId,
         original_image_size_bytes:blockCount * 65536, pfs,
         sfo:{savedata_blocks:sfoGeometry.savedataBlocks, system_blocks:sfoGeometry.systemBlocks}};
-      log('Recovered PFS geometry from param.sfo', 'ok');
+      log(t('encrypt.sfo_geometry_recovered', 'Recovered PFS geometry from param.sfo'), 'ok');
     }
   }
   if (!isPS4 && info && info.pfs && info.pfs.block_size_bytes === 65536 &&
       (!Number.isInteger(info.pfs.fs_ext) || info.pfs.fs_ext < 0 || info.pfs.fs_ext >= info.pfs.block_count))
-    throw new Error('Original fs_ext is missing: include PS5IMAGE or re-export chives.json with this build');
+    throw new Error(t('encrypt.fs_ext_missing', 'Original fs_ext is missing: include PS5IMAGE or re-export chives.json with this build'));
   if (!isPS4 && info && info.pfs && info.pfs.fs_ext === 0 &&
       !supportedLegacyGeometry(info.pfs, info.original_image_size_bytes))
-    throw new Error('Explicit fs_ext=0 requires supported legacy geometry (version 2, 64 KiB blocks, mode 13, one backup header, full image size)');
+    throw new Error(t('encrypt.fs_ext_legacy', 'Explicit fs_ext=0 requires supported legacy geometry (version 2, 64 KiB blocks, mode 13, one backup header, full image size)'));
   const reserved = new Set(['chives.json', 'ps5image', 'ps5key', 'ps5param', 'ps5param_size']);
   if (info && encryptedName) info.encrypted_name = encryptedName;
   return {files: files.filter(f => isPS4 ? !sidecars.includes(f) : !reserved.has(name(f))),
@@ -2583,26 +2630,26 @@ async function createPfsForFiles(totalSize, isPS4, metadata) {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: metadata
   });
   const d = await r.json();
-  if (!r.ok || d.error) throw new Error(d.error || 'Unable to create PFS image');
-  if (metadata !== null) log('Using original PFS geometry and stored system-block count', 'ok');
-  if (d.key_recovered) log('Generated PS5 image key recovered for mounting', 'ok');
-  if (d.native_allocation) log('Native PS5 backing-file allocation enabled (flags 0x80)', 'ok');
+  if (!r.ok || d.error) throw new Error(d.error || t('encrypt.pfs_failed', 'Unable to create PFS image'));
+  if (metadata !== null) log(t('encrypt.original_geometry', 'Using original PFS geometry and stored system-block count'), 'ok');
+  if (d.key_recovered) log(t('encrypt.key_recovered', 'Generated PS5 image key recovered for mounting'), 'ok');
+  if (d.native_allocation) log(t('encrypt.native_allocation', 'Native PS5 backing-file allocation enabled (flags 0x80)'), 'ok');
   return d;
 }
 
 async function encZipDropOne(save, aidv) {
   const file = save.imgFile;
-  $('ct').innerHTML = '<div class="drop"><div class="dlbl">Uploading ' + esc(file.name) + ' for encryption...</div></div>';
+  $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('encrypt.upload_for_encryption', 'Uploading {name} for encryption...', {name: esc(file.name)}) + '</div></div>';
   let url = '/api/encrypt_upload';
   if (aidv) url += '?aid=' + encodeURIComponent(aidv);
   const xhr = await upload(url, file, (loaded, total) => {
     showProgress(Math.round(loaded * 100 / total), loaded, total);
   });
   const d = JSON.parse(xhr.responseText);
-  if (xhr.status !== 200 || !d.ok) throw new Error(d.error || 'ZIP encryption failed');
+  if (xhr.status !== 200 || !d.ok) throw new Error(d.error || t('encrypt.zip_failed', 'ZIP encryption failed'));
   const name = d.encrypted_name || file.name.replace(/\.zip$/i, '') + '_enc';
   const downloaded = await downloadSaveResult('/api/encrypt_download?name=' + encodeURIComponent(name), name + '.zip');
-  log(downloaded.warning ? 'Encrypted save downloaded with a metadata compatibility warning' : 'Encrypted save download started',
+  log(downloaded.warning ? t('status.encrypted_download_warning', 'Encrypted save downloaded with a metadata compatibility warning') : t('status.encrypted_download_started', 'Encrypted save download started'),
     downloaded.warning ? 'warn' : 'ok');
   const warningHtml = downloaded.warning
     ? '<div style="color:#c89b00;margin:8px">' + esc(downloaded.warning) + '</div>' : '';
@@ -2615,23 +2662,23 @@ async function encDropOne(files, folderName, aidv) {
   const {titleId, isPS4, savedataBlocks, systemBlocks} = await detectEncryptPlatform(files);
   const prepared = await preparePfsFiles(files, titleId, isPS4, {savedataBlocks, systemBlocks});
   files = prepared.files;
-  log('Detected ' + (isPS4 ? 'PS4' : 'PS5') + ' save: ' + titleId, 'ok');
+  log(t('encrypt.detected', 'Detected {platform} save: {title}', {platform: isPS4 ? 'PS4' : 'PS5', title: titleId}), 'ok');
   /* Calculate total size for PFS image sizing */
   let totalSize = 0;
   for (const f of files) totalSize += f.size;
 
   /* Step 1: create fresh PFS image and mount it */
-  log('Creating ' + (isPS4 ? 'PS4' : 'PS5') + ' PFS image (' + fmtB(totalSize) + ' of files)...');
+  log(t('status.creating_pfs_sized', 'Creating {platform} PFS image ({size} of files)...', {platform: isPS4 ? 'PS4' : 'PS5', size: fmtB(totalSize)}));
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.creating_pfs', 'Creating PFS image...') + '</div></div>';
   await createPfsForFiles(totalSize, isPS4, prepared.metadata);
-  log('PFS image created and mounted', 'ok');
+  log(t('status.pfs_mounted', 'PFS image created and mounted'), 'ok');
 
   /* Step 2: upload each file */
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     const relPath = saveRelativePath(f);
 
-    log('Uploading (' + (i + 1) + '/' + files.length + ') ' + relPath + ' (' + fmtB(f.size) + ')...');
+    log(t('status.uploading_progress', 'Uploading ({index}/{total}) {name} ({size})...', {index: i + 1, total: files.length, name: relPath, size: fmtB(f.size)}));
     $('ct').innerHTML = '<div class="drop" id="dz"><div class="dlbl">' + t('status.uploading_file', 'Uploading {name}', {name: esc(relPath)})
       + '<br>(' + (i + 1) + '/' + files.length + ')</div></div>';
 
@@ -2640,19 +2687,19 @@ async function encDropOne(files, folderName, aidv) {
       showProgress(pct, loaded, total);
     });
     const rd = JSON.parse(xhr.responseText);
-    if (!rd.ok) throw new Error(rd.error || 'Upload failed for ' + relPath);
-    if (rd.sync_fallback_errno) log('Per-file flush unavailable (errno=' + rd.sync_fallback_errno + '); upload length and CRC verified', 'ok');
+    if (!rd.ok) throw new Error(rd.error || t('status.upload_failed', 'Upload failed for {name}', {name: relPath}));
+    if (rd.sync_fallback_errno) log(t('status.flush_fallback', 'Per-file flush unavailable (errno={errno}); upload length and CRC verified', {errno: rd.sync_fallback_errno}), 'ok');
   }
-  log('All ' + files.length + ' files uploaded', 'ok');
+  log(t('status.files_uploaded', 'All {count} files uploaded', {count: files.length}), 'ok');
 
   /* Step 3: patch AID if provided, unmount, download encrypted */
-  log('Encrypting and downloading...');
+  log(t('status.encrypting_download', 'Encrypting and downloading...'));
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.encrypting', 'Encrypting save...') + '</div></div>';
   const name = prepared.encryptedName || (folderName || 'encrypted_save') + '_enc';
   let dlUrl = '/api/download_new?name=' + encodeURIComponent(name);
   if (aidv) dlUrl += '&aid=' + encodeURIComponent(aidv);
   const downloaded = await downloadSaveResult(dlUrl, isPS4 ? (name + '_ps4.zip') : name + '.zip');
-  log(downloaded.warning ? 'Encrypted save downloaded with a metadata compatibility warning' : 'Encrypted save download started',
+  log(downloaded.warning ? t('status.encrypted_download_warning', 'Encrypted save downloaded with a metadata compatibility warning') : t('status.encrypted_download_started', 'Encrypted save download started'),
     downloaded.warning ? 'warn' : 'ok');
   const warningHtml = downloaded.warning
     ? '<div style="color:#c89b00;margin:8px">' + esc(downloaded.warning) + '</div>' : '';
@@ -2674,7 +2721,7 @@ async function encDropOne(files, folderName, aidv) {
 async function resignDrop(files) {
   if (bsy || !files.length) return;
   const aidv = document.getElementById('raid').value.trim();
-  if (!aidv) { log('Enter new Account ID first', 'err'); return; }
+  if (!aidv) { log(t('resign.account_required', 'Enter new Account ID first'), 'err'); return; }
   const uidv = document.getElementById('ruid') ? document.getElementById('ruid').value.trim() : '';
   return runSaveBatch(files, 'Resign', (save, batch) => resignDropOne(save, batch, aidv, uidv));
 }
@@ -2687,7 +2734,7 @@ async function resignDropOne(save, batch, aidv, uidv) {
     await uploadSaveKey(binFile);
   }
 
-  log('Uploading ' + imgFile.name + ' (' + fmtB(imgFile.size) + ') for resign...');
+  log(t('resign.uploading', 'Uploading {name} ({size}) for resign...', {name: imgFile.name, size: fmtB(imgFile.size)}));
   let rurl = '/api/resign?aid=' + encodeURIComponent(aidv);
   if (isPS4) rurl += '&ps4=1';
   if (uidv) rurl += '&uid=' + encodeURIComponent(uidv);
@@ -2697,7 +2744,7 @@ async function resignDropOne(save, batch, aidv, uidv) {
   });
   const d = JSON.parse(xhr.responseText);
   if (d.error) throw new Error(d.error);
-  log('Resigned ' + fmtB(d.size) + ', starting download...', 'ok');
+  log(t('resign.download_started', 'Resigned {size}, starting download...', {size: fmtB(d.size)}), 'ok');
   const name = imgFile.name + '_resigned';
   await downloadSaveResult('/api/resign_download?name=' + encodeURIComponent(name) + (isPS4 ? '&ps4=1' : ''), isPS4 ? (name + '.zip') : name);
   $('ct').innerHTML =
@@ -2715,7 +2762,7 @@ let onlineObserver = null, onlineLoadQueue = [], onlineLoads = 0, onlineGenerati
 
 function renderImportStage(title, detail, state = 'busy', actions = '') {
   if (state === 'busy') {
-    title = 'Importing to PS5...';
+    title = t('import.busy', 'Importing to PS5...');
     detail = '';
   }
   const c = $('ct');
@@ -2727,7 +2774,7 @@ function renderImportStage(title, detail, state = 'busy', actions = '') {
 }
 
 function onlineImportBackButton() {
-  return '<button class="bbtn" onclick="switchTab(\'online\')">Back to Online Saves</button>';
+  return '<button class="bbtn" onclick="switchTab(\'online\')">' + t('online.back', 'Back to Online Saves') + '</button>';
 }
 
 function parseOnlineIndex(text, validKey) {
@@ -2741,12 +2788,12 @@ function parseOnlineIndex(text, validKey) {
 
 async function fetchOnline(path, binary = false) {
   const r = await fetch(APOLLO_PS4 + path, {signal: AbortSignal.timeout(120000)});
-  if (!r.ok) throw new Error('Apollo download failed (HTTP ' + r.status + ')');
+  if (!r.ok) throw new Error(t('online.http_failed', 'Apollo download failed (HTTP {status})', {status: r.status}));
   if (binary && Number(r.headers.get('Content-Length')) > 512 * 1024 * 1024)
-    throw new Error('Archive exceeds the 512 MB browser limit');
+    throw new Error(t('online.archive_too_large', 'Archive exceeds the 512 MB browser limit'));
   if (!binary) return r.text();
   const blob = await r.blob();
-  if (blob.size > 512 * 1024 * 1024) throw new Error('Archive exceeds the 512 MB browser limit');
+  if (blob.size > 512 * 1024 * 1024) throw new Error(t('online.archive_too_large', 'Archive exceeds the 512 MB browser limit'));
   return blob;
 }
 
@@ -2755,7 +2802,7 @@ async function loadOnlineGames() {
   onlineLoading = true; onlineError = '';
   try {
     onlineGames = parseOnlineIndex(await fetchOnline('games.txt'), /^CUSA\d{5}$/);
-    if (!onlineGames.length) throw new Error('Apollo returned an empty game list');
+    if (!onlineGames.length) throw new Error(t('online.empty_games', 'Apollo returned an empty game list'));
   } catch (e) { onlineError = e.message; }
   finally {
     onlineLoading = false;
@@ -2766,12 +2813,15 @@ async function loadOnlineGames() {
 function renderOnline() {
   const c = $('ct');
   c.className = 'ct';
+  const database = '<a href="https://github.com/bucanero/apollo-saves/tree/master/PS4" target="_blank" rel="noopener noreferrer">'
+    + t('online.apollo_database', 'Apollo Save Database') + '</a>';
   c.innerHTML = '<div class="online-page">'
-    + '<div class="online-heading"><div><h2>Online Saves <span class="online-badge">PS4</span></h2>'
-    + '<p>Community saves from <a href="https://github.com/bucanero/apollo-saves/tree/master/PS4" target="_blank" rel="noopener noreferrer">Apollo Save Database</a>.</p>'
-    + '<p>Import installs to the selected console user. Download as zip saves to this device only.</p></div>'
-    + '<button class="btn" id="online-refresh" ' + (onlineWorking || onlineLoading ? 'disabled' : '') + '>Refresh</button></div>'
-    + '<input class="online-search" id="online-search" type="search" placeholder="Search game name or CUSA…" aria-label="Search online games" value="' + esc(onlineQuery) + '">'
+    + '<div class="online-heading"><div><h2>' + t('nav.online', 'Online Saves') + ' <span class="online-badge">PS4</span></h2>'
+    + '<p>' + t('online.community_saves', 'Community saves from {database}.', {database}) + '</p>'
+    + '<p>' + t('online.import_help', 'Import installs to the selected console user. Download as zip saves to this device only.') + '</p></div>'
+    + '<button class="btn" id="online-refresh" ' + (onlineWorking || onlineLoading ? 'disabled' : '') + '>' + t('common.refresh', 'Refresh') + '</button></div>'
+    + '<input class="online-search" id="online-search" type="search" placeholder="' + esc(t('online.search_placeholder', 'Search game name or CUSA…'))
+    + '" aria-label="' + esc(t('online.search', 'Search online games')) + '" value="' + esc(onlineQuery) + '">'
     + '<div id="online-status" role="status" aria-live="polite"></div><div id="online-list"></div></div>';
   $('online-refresh').onclick = () => {
     onlineGeneration++;
@@ -2787,7 +2837,7 @@ function renderOnlineRows() {
   if (!$('online-list')) return;
   if (onlineObserver) onlineObserver.disconnect();
   onlineLoadQueue = [];
-  if (onlineError || onlineLoading) $('online-status').textContent = onlineError || 'Loading Apollo games…';
+  if (onlineError || onlineLoading) $('online-status').textContent = onlineError || t('online.loading_games', 'Loading Apollo games…');
   const games = (onlineGames || []).filter(g => (g.name + ' ' + g.id).toLowerCase().includes(onlineQuery.toLowerCase()));
   $('online-list').innerHTML = games.map(g => {
     const state = onlineSaves.get(g.id);
@@ -2795,7 +2845,7 @@ function renderOnlineRows() {
       + '<div class="online-game"><strong>' + esc(g.name) + '</strong><span class="online-badge">' + g.id + '</span></div>'
       + '<span class="online-save-count">' + onlineSaveCount(state) + '</span></header>'
       + '<div class="online-descriptions">' + onlineSaveList(g.id, state) + '</div></article>';
-  }).join('') || (onlineGames && !onlineLoading ? '<p class="online-empty">No games found.</p>' : '');
+  }).join('') || (onlineGames && !onlineLoading ? '<p class="online-empty">' + t('online.no_games', 'No games found.') + '</p>' : '');
   bindOnlineActions($('online-list'));
   /* Load visible cards automatically, at most four requests at a time. Update
    * only the completed card so other game headers and scroll positions stay put. */
@@ -2814,17 +2864,19 @@ function renderOnlineRows() {
 }
 
 function onlineSaveCount(state) {
-  return state?.saves ? state.saves.length + (state.saves.length === 1 ? ' save' : ' saves') : '';
+  if (!state?.saves) return '';
+  const count = state.saves.length;
+  return t('saves.count', count === 1 ? '{count} save' : '{count} saves', {count});
 }
 
 function onlineSaveList(id, state) {
-  if (!state || state.loading) return '<div class="online-card-message" role="status">Loading saves…</div>';
+  if (!state || state.loading) return '<div class="online-card-message" role="status">' + t('online.loading_saves', 'Loading saves…') + '</div>';
   if (state.error) return '<div class="online-card-message"><p class="online-error">' + esc(state.error)
-    + '</p><button class="bbtn" data-game="' + id + '">Retry</button></div>';
+    + '</p><button class="bbtn" data-game="' + id + '">' + t('common.retry', 'Retry') + '</button></div>';
   return state.saves.map((s, i) => '<div class="online-save"><span class="online-save-number">'
     + String(i + 1).padStart(2, '0') + '</span><p>' + esc(s.name) + '</p><div class="online-actions">'
-    + '<button class="btn grn" data-import="' + id + '" data-save="' + i + '" ' + (onlineWorking || bsy || bulkRunning ? 'disabled' : '') + '>Import</button>'
-    + '<button class="bbtn" data-download="' + id + '" data-save="' + i + '" ' + (onlineWorking ? 'disabled' : '') + '>Download as zip</button>'
+    + '<button class="btn grn" data-import="' + id + '" data-save="' + i + '" ' + (onlineWorking || bsy || bulkRunning ? 'disabled' : '') + '>' + t('nav.import', 'Import') + '</button>'
+    + '<button class="bbtn" data-download="' + id + '" data-save="' + i + '" ' + (onlineWorking ? 'disabled' : '') + '>' + t('online.download_zip', 'Download as zip') + '</button>'
     + '</div></div>').join('');
 }
 
@@ -2860,7 +2912,7 @@ async function loadOnlineSaves(id) {
   onlineSaves.set(id, {loading: true}); updateOnlineCard(id);
   try {
     const saves = parseOnlineIndex(await fetchOnline(id + '/saves.txt'), /^[a-zA-Z0-9_-]+\.zip$/i);
-    if (!saves.length) throw new Error('No saves available for this game');
+    if (!saves.length) throw new Error(t('online.empty_saves', 'No saves available for this game'));
     if (generation === onlineGeneration) onlineSaves.set(id, {saves});
   } catch (e) { if (generation === onlineGeneration) onlineSaves.set(id, {error: e.message}); }
   if (generation === onlineGeneration) updateOnlineCard(id);
@@ -2877,9 +2929,9 @@ function onlineCRC(bytes) {
 
 /* Validate the entire ZIP before sending any of its contents to the console.
  * Apollo archives contain decrypted save folders; support stored and deflated ZIPs. */
-async function extractOnlineZip(blob) {
+async function extractOnlineZip(blob, online = false) {
   const bytes = new Uint8Array(await blob.arrayBuffer()), v = new DataView(bytes.buffer);
-  const invalid = () => { throw new Error('Invalid or unsupported Apollo ZIP'); };
+  const invalid = () => { throw new Error(t('import.invalid_zip', 'Invalid or unsupported ZIP archive')); };
   let end = bytes.length - 22;
   for (; end >= Math.max(0, bytes.length - 65557); end--) {
     if (v.getUint32(end, true) === 0x06054b50 && end + 22 + v.getUint16(end + 20, true) === bytes.length) break;
@@ -2909,12 +2961,16 @@ async function extractOnlineZip(blob) {
     pos += 46 + n + extra + comment;
     if (path.endsWith('/')) { if (size || packed) invalid(); continue; }
     total += size;
-    if (total > 512 * 1024 * 1024) throw new Error('Expanded save exceeds the 512 MB browser limit');
+    if (total > 512 * 1024 * 1024) throw new Error(t('online.expanded_too_large', 'Expanded save exceeds the 512 MB browser limit'));
     let data = bytes.subarray(start, start + packed);
     if (method === 8) {
       let inflater;
       try { inflater = new DecompressionStream('deflate-raw'); }
-      catch (_) { throw new Error('Import needs a current browser with ZIP decompression support. Download as zip is still available.'); }
+      catch (_) {
+        throw new Error(online
+          ? t('online.decompression_required', 'Import needs a current browser with ZIP decompression support. Download as zip is still available.')
+          : t('import.decompression_required', 'Import requires a browser with ZIP decompression support.'));
+      }
       const reader = new Blob([data]).stream().pipeThrough(inflater).getReader(), chunks = [];
       let length = 0;
       for (;;) {
@@ -2938,9 +2994,9 @@ async function extractOnlineZip(blob) {
 function groupOnlineSaves(files) {
   const roots = files.filter(f => /(^|\/)sce_sys\/param\.sfo$/i.test(f._path))
     .map(f => f._path.slice(0, -'sce_sys/param.sfo'.length));
-  if (!roots.length) throw new Error('Archive does not contain a decrypted save (sce_sys/param.sfo)');
+  if (!roots.length) throw new Error(t('online.archive_no_save', 'Archive does not contain a decrypted save (sce_sys/param.sfo)'));
   if (roots.some((root, i) => roots.some((other, j) => i !== j && root.startsWith(other))))
-    throw new Error('Archive contains overlapping save folders');
+    throw new Error(t('online.archive_overlapping', 'Archive contains overlapping save folders'));
   const groups = roots.map(root => ({root, files: files.filter(f => f._path.startsWith(root))}));
   return groups.map(({root, files}) => files.map(f => {
     f._path = 'online-save/' + f._path.slice(root.length);
@@ -2952,23 +3008,23 @@ async function onlineSaveAction(id, index, install) {
   if (onlineWorking || (install && (bsy || bulkRunning))) return;
   const save = onlineSaves.get(id)?.saves?.[index];
   if (!save) return;
-  if (install && !curUid) { log('Select a console user before importing', 'err'); return; }
+  if (install && !curUid) { log(t('online.select_user', 'Select a console user before importing'), 'err'); return; }
   onlineWorking = true; onlineImporting = install;
   if (install) bsy = true;
   renderOnline();
   $('online-refresh').disabled = true;
-  $('online-status').textContent = 'Downloading ' + id + ' / ' + save.id + '…';
-  if (install) renderImportStage('Downloading save', '<strong>' + esc(id) + '</strong><br>' + esc(save.name));
+  $('online-status').textContent = t('online.downloading', 'Downloading {title} / {save}…', {title: id, save: save.id});
+  if (install) renderImportStage(t('online.downloading_save', 'Downloading save'), '<strong>' + esc(id) + '</strong><br>' + esc(save.name));
   let mounted = false;
   try {
     const blob = await fetchOnline(id + '/' + encodeURIComponent(save.id), true);
     if (!install) {
       dl(blob, id + '_' + save.id);
-      log('Downloaded ' + id + ' / ' + save.id + ' to this device', 'ok');
-      if (tab === 'online') $('online-status').textContent = 'ZIP downloaded to this device.';
+      log(t('online.downloaded', 'Downloaded {title} / {save} to this device', {title: id, save: save.id}), 'ok');
+      if (tab === 'online') $('online-status').textContent = t('online.zip_downloaded', 'ZIP downloaded to this device.');
       return;
     }
-    const groups = groupOnlineSaves(await extractOnlineZip(blob));
+    const groups = groupOnlineSaves(await extractOnlineZip(blob, true));
     if (mt) await unmountUploadedSave();
     mt = false; si = -1; cf = [];
     for (const files of groups) {
@@ -2976,19 +3032,19 @@ async function onlineSaveAction(id, index, install) {
       const result = await importDropOne(files, 'online-save', true);
       mounted = false;
       if (result === false) {
-        renderImportStage('Import cancelled', 'The selected save was not installed.', 'cancelled', onlineImportBackButton());
+        renderImportStage(t('import.cancelled', 'Import cancelled'), t('online.import_cancelled', 'The selected save was not installed.'), 'cancelled', onlineImportBackButton());
         break;
       }
     }
     await load();
   } catch (e) {
-    log('Online save: ' + e.message, 'err');
+    log(t('online.error', 'Online save: {error}', {error: e.message}), 'err');
     if (mounted) {
       try { await unmountUploadedSave(); } catch (cleanup) { log(cleanup.message, 'err'); }
       mt = false; si = -1; cf = [];
     }
     if (tab === 'online') {
-      if (install) renderImportStage('Import failed', esc(e.message), 'error', onlineImportBackButton());
+      if (install) renderImportStage(t('online.import_failed', 'Import failed'), esc(e.message), 'error', onlineImportBackButton());
       else {
         renderOnline();
         $('online-status').textContent = e.message;
@@ -3018,7 +3074,7 @@ async function importDropOne(files, folderName, isPS4 = false) {
     if (p.match(/sce_sys\/param\.sfo$/i)) { hasSfo = true; break; }
   }
   if (!hasSfo) {
-    throw new Error('Folder must contain sce_sys/param.sfo');
+    throw new Error(t('import.sfo_required', 'Folder must contain sce_sys/param.sfo'));
   }
 
   const platform = await detectEncryptPlatform(files);
@@ -3046,28 +3102,29 @@ async function importDropOne(files, folderName, isPS4 = false) {
   }
 
   /* Step 1: create PFS image */
-  log('Creating PFS image for import (' + fmtB(totalSize) + ' of files)...');
-  renderImportStage(t('status.creating_pfs', 'Creating PFS image...'), 'Preparing the save for your console.');
+  log(t('import.creating_pfs', 'Creating PFS image for import ({size} of files)...', {size: fmtB(totalSize)}));
+  renderImportStage(t('status.creating_pfs', 'Creating PFS image...'), t('import.preparing_console', 'Preparing the save for your console.'));
   await createPfsForFiles(totalSize, isPS4, prepared.metadata);
-  log('PFS image created and mounted', 'ok');
+  log(t('status.pfs_mounted', 'PFS image created and mounted'), 'ok');
 
   /* Step 2: upload each file */
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     const relPath = saveRelativePath(f);
 
-    log('Uploading (' + (i + 1) + '/' + files.length + ') ' + relPath + ' (' + fmtB(f.size) + ')...');
-    renderImportStage('Uploading save files', '<strong>' + esc(relPath) + '</strong><br>File ' + (i + 1) + ' of ' + files.length);
+    log(t('status.uploading_progress', 'Uploading ({index}/{total}) {name} ({size})...', {index: i + 1, total: files.length, name: relPath, size: fmtB(f.size)}));
+    renderImportStage(t('import.uploading_files', 'Uploading save files'), '<strong>' + esc(relPath) + '</strong><br>'
+      + t('import.file_progress', 'File {index} of {total}', {index: i + 1, total: files.length}));
 
     const xhr = await upload('/api/upload_file?name=' + encodeURIComponent(relPath), f, (loaded, total) => {
       const pct = Math.round(loaded * 100 / total);
       showProgress(pct, loaded, total);
     });
     const rd = JSON.parse(xhr.responseText);
-    if (!rd.ok) throw new Error(rd.error || 'Upload failed for ' + relPath);
-    if (rd.sync_fallback_errno) log('Per-file flush unavailable (errno=' + rd.sync_fallback_errno + '); upload length and CRC verified', 'ok');
+    if (!rd.ok) throw new Error(rd.error || t('status.upload_failed', 'Upload failed for {name}', {name: relPath}));
+    if (rd.sync_fallback_errno) log(t('status.flush_fallback', 'Per-file flush unavailable (errno={errno}); upload length and CRC verified', {errno: rd.sync_fallback_errno}), 'ok');
   }
-  log('All ' + files.length + ' files uploaded', 'ok');
+  log(t('status.files_uploaded', 'All {count} files uploaded', {count: files.length}), 'ok');
 
   /* Check if save already exists */
   const r = await fetch('/api/import_check?uid=' + encodeURIComponent(curUid));
@@ -3075,7 +3132,7 @@ async function importDropOne(files, folderName, isPS4 = false) {
   if (d.exists) {
     const ok = await showConfirmModal(t('confirm.overwrite_save', 'This will overwrite an existing save. Are you sure?'));
     if (!ok) {
-      log('Import cancelled');
+      log(t('import.cancelled', 'Import cancelled'));
       await unmountUploadedSave();
       return false;
     }
@@ -3113,7 +3170,7 @@ function setupImportDZ(id) {
     }
     if (entries.some(entry => entry.isDirectory)) {
       if (entries.some(entry => !entry.isDirectory)) {
-        log('Drop save folders separately from encrypted files', 'err'); return;
+        log(t('import.separate_encrypted', 'Drop save folders separately from encrypted files'), 'err'); return;
       }
       importDrop([], '', entries);
     } else {
@@ -3155,7 +3212,7 @@ async function prepareImportSaves(files) {
       const groups = groupOnlineSaves(extracted);
       for (let i = 0; i < groups.length; i++) {
         saves.push({
-          imgFile: {name: archive.name + ' / save ' + (i + 1)},
+          imgFile: {name: t('import.archive_save', '{archive} / save {index}', {archive: archive.name, index: i + 1})},
           files: groups[i],
           folderName: archive.name + ' / save ' + (i + 1),
           isPS4: false,
@@ -3163,7 +3220,7 @@ async function prepareImportSaves(files) {
       }
     } else {
       if (extracted.some(file => !/^sdimg_/i.test(file._path.split('/').pop()))) {
-        throw new Error('Archive contains no decrypted save or encrypted PS5 images');
+        throw new Error(t('import.archive_no_save', 'Archive contains no decrypted save or encrypted PS5 images'));
       }
       for (const file of extracted) saves.push({imgFile: file, isPS4: false});
     }
@@ -3188,7 +3245,7 @@ async function importEncryptedOne(save) {
     await uploadSaveKey(binFile);
   }
 
-  log('Uploading ' + imgFile.name + ' (' + fmtB(imgFile.size) + ')...');
+  log(t('status.uploading_sized', 'Uploading {name} ({size})...', {name: imgFile.name, size: fmtB(imgFile.size)}));
   const xhr = await upload('/api/import_encrypted?uid=' + encodeURIComponent(curUid) + (isPS4 ? '&ps4=1' : ''), imgFile, (loaded, total) => {
     showProgress(Math.round(loaded * 100 / total), loaded, total);
   });
@@ -3196,17 +3253,17 @@ async function importEncryptedOne(save) {
   if (d.error) throw new Error(d.error);
 
   if (d.sfo_zeroed) {
-    log('Encrypted save has zeroed param.sfo', 'err');
+    log(t('import.encrypted_zeroed_sfo', 'Encrypted save has zeroed param.sfo'), 'err');
     return await doImportFinish();
   }
 
-  log('Save verified: ' + d.title_id + ' / ' + d.dir_name, 'ok');
+  log(t('import.verified', 'Save verified: {title} / {dir}', {title: d.title_id, dir: d.dir_name}), 'ok');
 
   /* Check if save already exists */
   if (d.exists) {
     const ok = await showConfirmModal(t('confirm.overwrite_save', 'This will overwrite an existing save. Are you sure?'));
     if (!ok) {
-      log('Import cancelled');
+      log(t('import.cancelled', 'Import cancelled'));
       await unmountUploadedSave();
       return false;
     }
@@ -3227,7 +3284,7 @@ async function importEncryptedOne(save) {
     if (resign) {
       return await doImportFinish();
     } else {
-      log('Import cancelled');
+      log(t('import.cancelled', 'Import cancelled'));
       await unmountUploadedSave();
       return false;
     }
@@ -3290,7 +3347,7 @@ async function showSfoModal(opts) {
         try {
           const rr = await fetch('/api/regen_sfo?title_id=' + encodeURIComponent(title.tid) + '&dir_name=' + encodeURIComponent(title.dir));
           const rd = await rr.json();
-          if (rd.error) { m.querySelector('#sfStatus').innerHTML = '<span style="color:#f44">' + rd.error + '</span>'; return; }
+          if (rd.error) throw new Error(rd.error);
           m.remove(); resolve({type:'regen', tid:title.tid, dir:title.dir});
         } catch(e) { m.querySelector('#sfStatus').innerHTML = '<span style="color:#f44">' + esc(t('status.error', 'Error: {error}', {error: e.message})) + '</span>'; }
       };
@@ -3303,33 +3360,35 @@ async function showSfoModal(opts) {
 }
 
 async function doImportFinish() {
-  log('Importing to system...');
-  renderImportStage(t('status.importing', 'Importing save to system...'), 'Finishing installation for the selected user.');
+  log(t('status.importing', 'Importing to system...'));
+  renderImportStage(t('status.importing', 'Importing save to system...'), t('import.finishing', 'Finishing installation for the selected user.'));
   let r = await fetch('/api/import_finish?uid=' + encodeURIComponent(curUid));
   let d = await r.json();
   if (d.sfo_zeroed) {
     const choice = await showSfoModal({anyway: true});
     if (choice && choice.type === 'regen') {
-      log('param.sfo regenerated', 'ok');
+      log(t('import.sfo_regenerated', 'param.sfo regenerated'), 'ok');
       r = await fetch('/api/import_finish?uid=' + encodeURIComponent(curUid));
       d = await r.json();
       if (d.error) throw new Error(d.error);
     } else if (choice && choice.type === 'anyway') {
-      log('Importing with zeroed param.sfo...');
+      log(t('import.with_zeroed_sfo', 'Importing with zeroed param.sfo...'));
       r = await fetch('/api/import_finish?uid=' + encodeURIComponent(curUid) + '&force=1');
       d = await r.json();
       if (d.error) throw new Error(d.error);
     } else {
-      log('Import cancelled');
+      log(t('import.cancelled', 'Import cancelled'));
       await unmountUploadedSave();
       renderCt();
       return false;
     }
   }
   if (d.error) throw new Error(d.error);
-  log('Import complete: ' + d.title_id + '/' + d.dir_name + (d.exists ? ' (updated)' : ' (new)'), 'ok');
+  const save = d.title_id + '/' + d.dir_name;
+  log(d.exists ? t('import.complete_updated', 'Import complete: {save} (updated)', {save})
+    : t('import.complete_new', 'Import complete: {save} (new)', {save}), 'ok');
   showImportSuccess(d);
-  if (d.warning) log('Warning: ' + d.warning, 'warn');
+  if (d.warning) log(t('status.warning', 'Warning: {warning}', {warning: d.warning}), 'warn');
   return d;
 }
 
@@ -3339,10 +3398,10 @@ async function mountBrw(i) {
   bsy = true;
   const s = S[i];
   try {
-    log('Mounting ' + s.title_id + '/' + s.save_name + '...');
+    log(t('saves.mounting', 'Mounting {save}...', {save: s.title_id + '/' + s.save_name}));
     let r = await fetch('/api/mount?idx=' + i);
     let d = await r.json();
-    if (d.error) { log('Mount failed: ' + d.error, 'err'); bsy = false; renderCt(); return }
+    if (d.error) { log(t('saves.mount_failed', 'Mount failed: {error}', {error: d.error}), 'err'); bsy = false; renderCt(); return }
     mt = true;
     cf = d.files || [];
     aid = d.account_id || '';
@@ -3351,12 +3410,12 @@ async function mountBrw(i) {
     mpt = d.mount || '';
     ex = new Set();
     /* folders start collapsed */
-    log('Mounted ' + (mtid ? mtid + ' ' : '') + (stitle ? stitle + ' ' : '') + (aid ? '[' + aid + ']' : ''), 'ok');
+    log(t('saves.mounted', 'Mounted {save}', {save: (mtid ? mtid + ' ' : '') + (stitle ? stitle + ' ' : '') + (aid ? '[' + aid + ']' : '')}), 'ok');
     renderF();
     if (d.sfo_zeroed) {
       const result = await showSfoModal({anyway: false});
       if (result && result.type === 'regen') {
-        log('param.sfo regenerated', 'ok');
+        log(t('import.sfo_regenerated', 'param.sfo regenerated'), 'ok');
         let r2 = await fetch('/api/mount?idx=' + i);
         let d2 = await r2.json();
         if (!d2.error) {
@@ -3369,7 +3428,7 @@ async function mountBrw(i) {
       }
     }
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false;
   renderTB();
@@ -3454,14 +3513,14 @@ function uploadToDir(dirName) {
       for (let j = 0; j < i.files.length; j++) {
         const file = i.files[j];
         const relPath = dirName + '/' + file.name;
-        log('Uploading ' + relPath + ' (' + fmtB(file.size) + ')...');
+        log(t('status.uploading_sized', 'Uploading {name} ({size})...', {name: relPath, size: fmtB(file.size)}));
         const r = await fetch('/api/upload_file?name=' + encodeURIComponent(relPath), {
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream' },
           body: file
         });
         const d = await r.json();
-        if (d.ok) log('Added ' + relPath, 'ok');
+        if (d.ok) log(t('file.added', 'Added {name}', {name: relPath}), 'ok');
         else log(d.error, 'err');
       }
       const r2 = await fetch('/api/files');
@@ -3470,7 +3529,7 @@ function uploadToDir(dirName) {
       /* folders start collapsed */
       renderF();
     } catch (e) {
-      log('Error: ' + e.message, 'err');
+      log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
     }
     bsy = false;
   };
@@ -3522,7 +3581,8 @@ async function showExportModal(titleId, decrypted) {
   m.querySelector('#emDl').onclick = () => {
     m.remove();
     const apiUrl = decrypted ? '/api/export_title_dec' : '/api/export_title';
-    log((decrypted ? 'Exporting all decrypted saves for ' : 'Exporting all saves for ') + titleId + '...');
+    log(decrypted ? t('export.start_decrypted', 'Exporting all decrypted saves for {title}...', {title: titleId})
+      : t('export.start', 'Exporting all saves for {title}...', {title: titleId}));
     window.location.href = apiUrl + '?id=' + encodeURIComponent(titleId);
   };
   m.querySelector('#emCancel').onclick = () => m.remove();
@@ -3548,30 +3608,32 @@ async function dumpTitleUsb(titleId, usbNum, decrypted) {
   const m = document.getElementById('exportModal');
   if (m) m.remove();
   const apiUrl = decrypted ? '/api/dump_title_dec_usb' : '/api/dump_title_usb';
-  log((decrypted ? 'Dumping decrypted saves for ' : 'Dumping saves for ') + titleId + ' to USB ' + usbNum + '...');
+  const destination = {title: titleId, usb: usbNum};
+  log(decrypted ? t('export.usb_start_decrypted', 'Dumping decrypted saves for {title} to USB {usb}...', destination)
+    : t('export.usb_start', 'Dumping saves for {title} to USB {usb}...', destination));
   try {
     const r = await fetch(apiUrl + '?id=' + encodeURIComponent(titleId) + '&usb=' + usbNum);
     const d = await r.json();
-    if (d.error) { log('Dump failed: ' + d.error, 'err'); return; }
-    log('Dumped ' + d.copied + ' save(s) to ' + d.path, 'ok');
+    if (d.error) { log(t('export.usb_failed', 'Dump failed: {error}', {error: d.error}), 'err'); return; }
+    log(t('export.usb_done', 'Dumped {count} save(s) to {path}', {count: d.copied, path: d.path}), 'ok');
     load();
   } catch(e) {
-    log('Dump failed: ' + e.message, 'err');
+    log(t('export.usb_failed', 'Dump failed: {error}', {error: e.message}), 'err');
   }
 }
 
 async function showDumpAllUsbModal() {
   if (bsy || bulkRunning) return;
-  let usbHtml = '<div style="color:var(--dm);font-size:12px;margin-top:8px">Checking USB drives...</div>';
+  const usbHtml = '<div style="color:var(--dm);font-size:12px;margin-top:8px">' + t('saves.usb_checking', 'Checking USB drives...') + '</div>';
   const m = document.createElement('div');
   m.id = 'dumpAllModal';
   m.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:999';
   m.innerHTML =
     '<div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:24px;max-width:400px;width:90%">'
-    + '<div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:8px">Dump All Saves to USB</div>'
-    + '<div style="font-size:11px;color:var(--dm);margin-bottom:16px">Copies every encrypted save for all titles to the selected USB drive.</div>'
+    + '<div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:8px">' + t('export.usb_all_title', 'Dump All Saves to USB') + '</div>'
+    + '<div style="font-size:11px;color:var(--dm);margin-bottom:16px">' + t('export.usb_all_help', 'Copies every encrypted save for all titles to the selected USB drive.') + '</div>'
     + '<div id="daUsb">' + usbHtml + '</div>'
-    + '<button class="btn red" style="width:100%;margin-top:12px" onclick="this.closest(\'#dumpAllModal\').remove()">Cancel</button>'
+    + '<button class="btn red" style="width:100%;margin-top:12px" onclick="this.closest(\'#dumpAllModal\').remove()">' + t('common.cancel', 'Cancel') + '</button>'
     + '</div>';
   document.body.appendChild(m);
   try {
@@ -3584,11 +3646,11 @@ async function showDumpAllUsbModal() {
         '<button class="btn" style="width:100%;margin-bottom:6px;background:var(--bd);color:var(--tx)" onclick="dumpAllUsb(' + u + ')">USB ' + u + '</button>'
       ).join('');
     } else {
-      el.innerHTML = '<div style="color:var(--dm);font-size:12px">No USB drives detected</div>';
+      el.innerHTML = '<div style="color:var(--dm);font-size:12px">' + t('saves.usb_none', 'No USB drives detected') + '</div>';
     }
   } catch(e) {
     const el = m.querySelector('#daUsb');
-    if (el) el.innerHTML = '<div style="color:var(--er);font-size:12px">Failed to check USB drives</div>';
+    if (el) el.innerHTML = '<div style="color:var(--er);font-size:12px">' + t('saves.usb_failed', 'Failed to check USB drives') + '</div>';
   }
 }
 
@@ -3596,12 +3658,12 @@ async function dumpAllUsb(usbNum) {
   const m = document.getElementById('dumpAllModal');
   if (m) m.remove();
   const titles = visibleBulkTitles();
-  if (!titles.length) { log('No saves to dump', 'err'); return; }
+  if (!titles.length) { log(t('export.usb_all_empty', 'No saves to dump'), 'err'); return; }
   bulkRunning = true;
   bsy = true;
   updateBulkBar();
   renderTB();
-  log('Dumping all ' + titles.length + ' title(s) to USB ' + usbNum + '...');
+  log(t('export.usb_all_start', 'Dumping all {count} title(s) to USB {usb}...', {count: titles.length, usb: usbNum}));
   let ok = 0, fail = 0, totalCopied = 0;
   for (let n = 0; n < titles.length; n++) {
     const tid = titles[n];
@@ -3609,13 +3671,13 @@ async function dumpAllUsb(usbNum) {
     try {
       const r = await fetch('/api/dump_title_usb?id=' + encodeURIComponent(tid) + '&usb=' + usbNum);
       const d = await r.json();
-      if (d.error) { log('  Failed: ' + d.error, 'err'); fail++; continue; }
+      if (d.error) { log('  ' + t('status.failed', 'Failed: {error}', {error: d.error}), 'err'); fail++; continue; }
       totalCopied += d.copied || 0;
-      if (d.failed) log('  ' + d.copied + ' copied, ' + d.failed + ' failed', 'err');
+      if (d.failed) log('  ' + t('export.usb_partial', '{copied} copied, {failed} failed', {copied: d.copied, failed: d.failed}), 'err');
       ok++;
     } catch(e) {
       fail++;
-      log('  Failed: ' + e.message, 'err');
+      log('  ' + t('status.failed', 'Failed: {error}', {error: e.message}), 'err');
     }
   }
   bulkRunning = false;
@@ -3624,7 +3686,9 @@ async function dumpAllUsb(usbNum) {
   renderL();
   renderTB();
   renderCt();
-  log('Dump all done: ' + ok + '/' + titles.length + ' titles, ' + totalCopied + ' save(s) copied' + (fail ? ', ' + fail + ' title(s) failed' : ''), fail ? 'err' : 'ok');
+  const counts = {done: ok, total: titles.length, copied: totalCopied, failed: fail};
+  log(fail ? t('export.usb_all_finished_failed', 'Dump all done: {done}/{total} titles, {copied} save(s) copied, {failed} title(s) failed', counts)
+    : t('export.usb_all_finished', 'Dump all done: {done}/{total} titles, {copied} save(s) copied', counts), fail ? 'err' : 'ok');
   load();
 }
 
@@ -3632,16 +3696,16 @@ async function deleteTitle(titleId) {
   closeCtxMenu();
   const ok = await showConfirmModal(t('confirm.delete_title', 'Delete all saves for {title}? This cannot be undone.', {title: esc(titleId)}));
   if (!ok) return;
-  log('Deleting all saves for ' + titleId + '...');
+  log(t('saves.deleting_all', 'Deleting all saves for {title}...', {title: titleId}));
   try {
     const r = await fetch('/api/delete_title?id=' + encodeURIComponent(titleId));
     const d = await r.json();
-    if (d.error) { log('Delete failed: ' + d.error, 'err'); return; }
-    log('Deleted ' + d.deleted + ' save(s) for ' + titleId, 'ok');
+    if (d.error) { log(t('saves.delete_failed', 'Delete failed: {error}', {error: d.error}), 'err'); return; }
+    log(t('saves.deleted_all', 'Deleted {count} save(s) for {title}', {count: d.deleted, title: titleId}), 'ok');
     si = -1; mt = null; cf = [];
     load();
   } catch(e) {
-    log('Delete failed: ' + e.message, 'err');
+    log(t('saves.delete_failed', 'Delete failed: {error}', {error: e.message}), 'err');
   }
 }
 
@@ -3679,16 +3743,16 @@ async function importSingleUsb(idx) {
   }
   bsy = true;
   try {
-    log('Importing ' + s.title_id + '/' + s.save_name + ' to system...');
+    log(t('import.to_system', 'Importing {save} to system...', {save: s.title_id + '/' + s.save_name}));
     let r = await fetch('/api/import_usb_save?idx=' + idx + '&uid=' + encodeURIComponent(curUid));
     let d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Imported ' + d.title_id + '/' + d.dir_name, 'ok');
-    if (d.warning) log('Warning: ' + d.warning, 'warn');
+    log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');
+    if (d.warning) log(t('status.warning', 'Warning: {warning}', {warning: d.warning}), 'warn');
     await load();
     renderL();
   } catch(e) {
-    log('Import failed: ' + e.message, 'err');
+    log(t('import.failed', 'Import failed: {error}', {error: e.message}), 'err');
   }
   bsy = false;
 }
@@ -3697,7 +3761,7 @@ async function importAllUsb(titleId) {
   closeCtxMenu();
   if (bsy) return;
   const usbSaves = S.map((s, i) => ({s, i})).filter(x => x.s.usb && x.s.title_id === titleId);
-  if (usbSaves.length === 0) { log('No USB saves found for ' + titleId, 'err'); return; }
+  if (usbSaves.length === 0) { log(t('import.no_usb_saves', 'No USB saves found for {title}', {title: titleId}), 'err'); return; }
   const existingAny = usbSaves.some(x => S.some((s2, j) => j !== x.i && !s2.usb && s2.title_id === x.s.title_id && s2.save_name === x.s.save_name));
   const msg = t('confirm.import_all', 'Import {count} save(s) for {title} to system?', {count: usbSaves.length, title: esc(titleId)})
     + (existingAny ? '<br><br>' + t('confirm.some_overwritten', 'Some saves already exist and will be overwritten.') : '');
@@ -3707,19 +3771,20 @@ async function importAllUsb(titleId) {
   let imported = 0, failed = 0;
   for (const x of usbSaves) {
     try {
-      log('Importing ' + x.s.save_name + '...');
+      log(t('import.importing_save', 'Importing {save}...', {save: x.s.save_name}));
       const r = await fetch('/api/import_usb_save?idx=' + x.i + '&uid=' + encodeURIComponent(curUid));
       const d = await r.json();
       if (d.error) throw new Error(d.error);
       imported++;
-      log('Imported ' + d.title_id + '/' + d.dir_name, 'ok');
-      if (d.warning) log('Warning: ' + d.warning, 'warn');
+      log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');
+      if (d.warning) log(t('status.warning', 'Warning: {warning}', {warning: d.warning}), 'warn');
     } catch(e) {
       failed++;
-      log('Failed to import ' + x.s.save_name + ': ' + e.message, 'err');
+      log(t('import.save_failed', 'Failed to import {save}: {error}', {save: x.s.save_name, error: e.message}), 'err');
     }
   }
-  log('Import complete: ' + imported + ' imported' + (failed ? ', ' + failed + ' failed' : ''), imported > 0 ? 'ok' : 'err');
+  log(failed ? t('import.bulk_done_with_failures', 'Import complete: {count} imported, {failed} failed', {count: imported, failed})
+    : t('import.bulk_done', 'Import complete: {count} imported', {count: imported}), imported > 0 ? 'ok' : 'err');
   await load();
   renderL();
   bsy = false; renderTB();
@@ -3733,16 +3798,16 @@ async function deleteCurrentSave() {
   bsy = true; renderTB();
   try {
     if (mt) { await fetch('/api/unmount'); mt = false; }
-    log('Deleting ' + s.title_id + '/' + s.save_name + '...');
+    log(t('saves.deleting', 'Deleting {save}...', {save: s.title_id + '/' + s.save_name}));
     const r = await fetch('/api/delete_save?idx=' + si);
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Deleted ' + s.save_name, 'ok');
+    log(t('file.deleted', 'Deleted {name}', {name: s.save_name}), 'ok');
     si = -1; mt = null; cf = [];
     await load();
     renderL(); renderTB(); renderCt();
   } catch(e) {
-    log('Delete failed: ' + e.message, 'err');
+    log(t('saves.delete_failed', 'Delete failed: {error}', {error: e.message}), 'err');
   }
   bsy = false; renderTB();
 }
@@ -3753,15 +3818,15 @@ async function deleteSave(idx) {
   const ok = await showConfirmModal(t('confirm.delete_save', 'Delete {save}? This cannot be undone.', {save: esc(s.title_id + '/' + s.save_name)}));
   if (!ok) return;
   try {
-    log('Deleting ' + s.title_id + '/' + s.save_name + '...');
+    log(t('saves.deleting', 'Deleting {save}...', {save: s.title_id + '/' + s.save_name}));
     const r = await fetch('/api/delete_save?idx=' + idx);
     const d = await r.json();
-    if (d.error) { log('Delete failed: ' + d.error, 'err'); return; }
-    log('Deleted ' + s.save_name, 'ok');
+    if (d.error) { log(t('saves.delete_failed', 'Delete failed: {error}', {error: d.error}), 'err'); return; }
+    log(t('file.deleted', 'Deleted {name}', {name: s.save_name}), 'ok');
     if (idx === si) { si = -1; mt = null; cf = []; }
     load();
   } catch(e) {
-    log('Delete failed: ' + e.message, 'err');
+    log(t('saves.delete_failed', 'Delete failed: {error}', {error: e.message}), 'err');
   }
 }
 
@@ -3799,7 +3864,7 @@ function ctxDownload(name) {
   a.href = '/api/download_file?name=' + encodeURIComponent(name);
   a.download = name.split('/').pop();
   document.body.appendChild(a); a.click(); a.remove();
-  log('Downloading ' + name, 'ok');
+  log(t('file.downloading', 'Downloading {name}', {name}), 'ok');
 }
 
 function ctxUpload() {
@@ -3817,7 +3882,7 @@ async function ctxDelete(name) {
     const r = await fetch('/api/delete_file?name=' + encodeURIComponent(name));
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Deleted ' + name, 'ok');
+    log(t('file.deleted', 'Deleted {name}', {name}), 'ok');
     /* Refresh file list */
     const r2 = await fetch('/api/files');
     const d2 = await r2.json();
@@ -3826,7 +3891,7 @@ async function ctxDelete(name) {
     /* folders start collapsed */
     renderF();
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
 }
 
@@ -3866,9 +3931,9 @@ async function openEditor(name, size) {
     edOpen = true;
     renderEditorShell();
     if (edMode === 'hex') edRenderRows();
-    log('Opened ' + name + ' (' + fmtB(edTotal) + ')', 'ok');
+    log(t('editor.opened', 'Opened {name} ({size})', {name, size: fmtB(edTotal)}), 'ok');
   } catch(e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
     if (edMode === 'sfo' && $('sfoViewer')) $('sfoViewer').textContent = e.message;
   }
 }
@@ -3937,7 +4002,7 @@ function renderEditorShell() {
   const isUsb = si >= 0 && S[si] && S[si].usb;
   let bar = '<div class="editor-bar">'
     + '<button class="ebtn" onclick="closeEditor()">\u2190 ' + t('common.back', 'Back') + '</button>'
-    + (/\.sfo$/i.test(edName) ? '<button class="ebtn' + (edMode==='sfo'?' eact':'') + '" onclick="edSwitchMode(\'sfo\')">SFO Viewer</button>' : '')
+    + (/\.sfo$/i.test(edName) ? '<button class="ebtn' + (edMode==='sfo'?' eact':'') + '" onclick="edSwitchMode(\'sfo\')">' + t('sfo.viewer', 'SFO Viewer') + '</button>' : '')
     + (/\.png$/i.test(edName) ? '<button class="ebtn' + (edMode==='image'?' eact':'') + '" onclick="edSwitchMode(\'image\')">' + t('editor.image', 'Image') + '</button>' : '')
     + '<button class="ebtn' + (edMode==='hex'?' eact':'') + '" onclick="edSwitchMode(\'hex\')">' + t('editor.hex', 'Hex') + '</button>'
     + '<button class="ebtn' + (edMode==='text'?' eact':'') + '" onclick="edSwitchMode(\'text\')">' + t('editor.text', 'Text') + '</button>'
@@ -3950,7 +4015,8 @@ function renderEditorShell() {
   bar += '</div>';
 
   if (edMode === 'sfo') {
-    c.innerHTML = bar + '<div class="sfo-panel" id="sfoViewer" role="region" aria-label="SFO Viewer">Loading SFO fields…</div>';
+    c.innerHTML = bar + '<div class="sfo-panel" id="sfoViewer" role="region" aria-label="' + esc(t('sfo.viewer', 'SFO Viewer')) + '">'
+      + t('sfo.loading', 'Loading SFO fields…') + '</div>';
     edRenderSfo();
   } else if (edMode === 'hex') {
     const totalRows = Math.ceil(edTotal / 16);
@@ -3982,13 +4048,11 @@ function renderEditorShell() {
 
 /* Adapted from earthonion/htos-web templates/tools_sfo_viewer.html.
  * Keep parsing local; validate offsets before creating views into untrusted SFOs. */
-const SFO_FORMAT_NAMES = {0x0004: 'Special', 0x0204: 'UTF-8', 0x0404: 'Integer'};
-
 function parseSfo(buf) {
   const dv = new DataView(buf), bytes = new Uint8Array(buf);
-  const invalid = () => { throw new Error('Invalid SFO: truncated file or invalid field offsets.'); };
+  const invalid = () => { throw new Error(t('sfo.invalid', 'Invalid SFO: truncated file or invalid field offsets.')); };
   if (buf.byteLength < 20 || dv.getUint32(0, false) !== 0x00505346)
-    throw new Error('Not a valid SFO file (bad magic bytes). You can still inspect it in Hex.');
+    throw new Error(t('sfo.bad_magic', 'Not a valid SFO file (bad magic bytes). You can still inspect it in Hex.'));
   const version = dv.getUint32(4, true), keyOff = dv.getUint32(8, true);
   const dataOff = dv.getUint32(12, true), count = dv.getUint32(16, true);
   if (count > 4096 || 20 + count * 16 > keyOff || keyOff > dataOff || dataOff > bytes.length) invalid();
@@ -4027,29 +4091,44 @@ function sfoViewerHtml(sfo) {
   const format = fields.FORMAT || '';
   const platform = titleId.startsWith('CUSA') ? 'PS4' : titleId.startsWith('PPSA') ? 'PS5'
     : ['obs', 'ob'].includes(format) ? 'PS4' : format === 'ppr' ? 'PS5' : '—';
-  const categories = {gd: 'Game', gdc: 'Game Content', gdd: 'Game Demo', gde: 'Game Digital Extra',
-    gdgd: 'Game with Extra', gdk: 'Game Key', gdl: 'Game DLC', gdo: 'Game Trial', gp: 'Game Patch',
-    gpc: 'Game Patch Content', sd: 'Save Data', ac: 'Additional Content'};
+  const categories = {
+    gd: t('sfo.category_game', 'Game'),
+    gdc: t('sfo.category_game_content', 'Game Content'),
+    gdd: t('sfo.category_demo', 'Game Demo'),
+    gde: t('sfo.category_digital_extra', 'Game Digital Extra'),
+    gdgd: t('sfo.category_game_with_extra', 'Game with Extra'),
+    gdk: t('sfo.category_game_key', 'Game Key'),
+    gdl: t('sfo.category_dlc', 'Game DLC'),
+    gdo: t('sfo.category_trial', 'Game Trial'),
+    gp: t('sfo.category_patch', 'Game Patch'),
+    gpc: t('sfo.category_patch_content', 'Game Patch Content'),
+    sd: t('sfo.category_save_data', 'Save Data'),
+    ac: t('sfo.category_additional', 'Additional Content')
+  };
+  const formats = {0x0004: t('sfo.type_special', 'Special'), 0x0204: 'UTF-8', 0x0404: t('sfo.type_integer', 'Integer')};
   const category = String(fields.CATEGORY || '—');
   const summary = [
-    ['Title', fields.MAINTITLE || fields.TITLE || '—'], ['Title ID', titleId], ['Platform', platform],
-    ['Category', categories[category] ? category + ' (' + categories[category] + ')' : category],
-    ['Version', fields.APP_VER || fields.VERSION || '—'],
-    ...(fields.SAVEDATA_DIRECTORY ? [['Save Directory', fields.SAVEDATA_DIRECTORY]] : []),
-    ['Entries', sfo.count]
+    [t('sfo.title', 'Title'), fields.MAINTITLE || fields.TITLE || '—'],
+    [t('saves.title_id', 'Title ID'), titleId], [t('sfo.platform', 'Platform'), platform],
+    [t('sfo.category', 'Category'), categories[category] ? category + ' (' + categories[category] + ')' : category],
+    [t('sfo.version', 'Version'), fields.APP_VER || fields.VERSION || '—'],
+    ...(fields.SAVEDATA_DIRECTORY ? [[t('sfo.save_directory', 'Save Directory'), fields.SAVEDATA_DIRECTORY]] : []),
+    [t('sfo.entries', 'Entries'), sfo.count]
   ];
   return '<div class="sfo-summary">' + summary.map(([label, value]) =>
     '<div class="sfo-summary-item"><div class="sfo-summary-label">' + esc(label)
     + '</div><div class="sfo-summary-value">' + esc(String(value)) + '</div></div>').join('')
-    + '</div><div class="sfo-table-wrap"><table class="sfo-table"><thead><tr><th scope="col">Key</th><th scope="col">Type</th><th scope="col">Value</th><th scope="col">Size</th></tr></thead><tbody>'
+    + '</div><div class="sfo-table-wrap"><table class="sfo-table"><thead><tr>'
+    + '<th scope="col">' + t('sfo.key', 'Key') + '</th><th scope="col">' + t('sfo.type', 'Type') + '</th>'
+    + '<th scope="col">' + t('sfo.value', 'Value') + '</th><th scope="col">' + t('sfo.size', 'Size') + '</th></tr></thead><tbody>'
     + sfo.entries.map(e => {
       const value = esc(String(e.displayValue));
       const display = e.displayValue.length > 200
-        ? '<details><summary>View ' + e.usedLen + ' bytes</summary>' + value + '</details>' : value;
+        ? '<details><summary>' + t('sfo.view_bytes', 'View {count} bytes', {count: e.usedLen}) + '</summary>' + value + '</details>' : value;
       return '<tr><td class="sfo-key">' + esc(e.key) + '</td><td class="sfo-type">'
-        + (SFO_FORMAT_NAMES[e.fmt] || '0x' + e.fmt.toString(16).toUpperCase())
+        + (formats[e.fmt] || '0x' + e.fmt.toString(16).toUpperCase())
         + '</td><td class="sfo-value">' + display + '</td><td class="sfo-type">' + e.usedLen + '/' + e.maxLen + '</td></tr>';
-    }).join('') + '</tbody></table></div><p class="sfo-note">Read-only view. Switch to Hex or Text to edit the file.</p>';
+    }).join('') + '</tbody></table></div><p class="sfo-note">' + t('sfo.read_only', 'Read-only view. Switch to Hex or Text to edit the file.') + '</p>';
 }
 
 async function edRenderSfo() {
@@ -4057,16 +4136,16 @@ async function edRenderSfo() {
   if (!edOpen || edMode !== 'sfo' || !host) return;
   const current = () => edOpen && edMode === 'sfo' && edName === name && $('sfoViewer') === host;
   try {
-    if (edTotal > 4 * 1024 * 1024) throw new Error('SFO Viewer supports files up to 4 MB. Use Hex for larger files.');
+    if (edTotal > 4 * 1024 * 1024) throw new Error(t('sfo.too_large', 'SFO Viewer supports files up to 4 MB. Use Hex for larger files.'));
     const r = await fetch('/api/editor/read?offset=0&length=' + edTotal);
-    if (!r.ok) throw new Error('Unable to read SFO (HTTP ' + r.status + ')');
+    if (!r.ok) throw new Error(t('sfo.read_http_failed', 'Unable to read SFO (HTTP {status})', {status: r.status}));
     if ((r.headers.get('Content-Type') || '').includes('application/json')) {
       const d = await r.json();
-      throw new Error(d.error || 'Unable to read SFO');
+      throw new Error(d.error || t('sfo.read_failed', 'Unable to read SFO'));
     }
     const buf = await r.arrayBuffer();
     if (!current()) return;
-    if (buf.byteLength !== edTotal) throw new Error('SFO download is incomplete. Reopen the file to retry.');
+    if (buf.byteLength !== edTotal) throw new Error(t('sfo.incomplete', 'SFO download is incomplete. Reopen the file to retry.'));
     host.innerHTML = sfoViewerHtml(parseSfo(buf));
   } catch (e) {
     if (current()) host.innerHTML = '<p class="sfo-error" role="alert">' + esc(e.message) + '</p>';
@@ -4089,7 +4168,7 @@ async function edRenderImage() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if ((r.headers.get('Content-Type') || '').includes('application/json')) {
       const d = await r.json();
-      throw new Error(d.error || 'Image unavailable');
+      throw new Error(d.error || t('editor.image_unavailable', 'Image unavailable'));
     }
     const data = await r.arrayBuffer();
     if (loadId !== edImageLoadId || edMode !== 'image' || !edOpen) return;
@@ -4217,7 +4296,7 @@ async function edLoadTextChunk() {
       }
     };
   } catch(e) {
-    if (edTextLoaded === 0) ta.value = 'Error: ' + e.message;
+    if (edTextLoaded === 0) ta.value = t('status.error', 'Error: {error}', {error: e.message});
   }
   if (loadEl) loadEl.style.display = (edTextLoaded < edTotal) ? 'none' : 'none';
   edTextLoading = false;
@@ -4237,7 +4316,7 @@ async function edFlushText() {
     });
     edTextDirty = false;
     edCache = {};
-  } catch(e) { log('Flush failed: ' + e.message, 'err'); }
+  } catch(e) { log(t('editor.flush_failed', 'Flush failed: {error}', {error: e.message}), 'err'); }
 }
 
 /* ── Syntax highlighting ──────────────────────────── */
@@ -4365,7 +4444,7 @@ function editByte(off) {
   const val = prompt(t('editor.edit_byte', 'Edit byte at 0x{offset} (hex):', {offset: off.toString(16).toUpperCase()}), cur);
   if (val === null) return;
   const parsed = parseInt(val, 16);
-  if (isNaN(parsed) || parsed < 0 || parsed > 255) { log('Invalid byte value', 'err'); return; }
+  if (isNaN(parsed) || parsed < 0 || parsed > 255) { log(t('editor.invalid_byte', 'Invalid byte value'), 'err'); return; }
   edDirty[off] = parsed;
   edRenderRows();
 }
@@ -4379,16 +4458,16 @@ async function saveEditor() {
     if (edMode === 'hex') await edFlushDirty();
 
     /* Tell server to write buffer to file */
-    log('Saving ' + edName + '...');
+    log(t('editor.saving', 'Saving {name}...', {name: edName}));
     const r = await fetch('/api/editor/save');
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Saved ' + edName + ' (' + fmtB(d.written) + ')', 'ok');
+    log(t('editor.saved', 'Saved {name} ({size})', {name: edName, size: fmtB(d.written)}), 'ok');
     if (edMode === 'text') {
       const ta = $('textedit');
       if (ta) ta._origText = ta.value;
     }
-  } catch(e) { log('Save failed: ' + e.message, 'err'); }
+  } catch(e) { log(t('editor.save_failed', 'Save failed: {error}', {error: e.message}), 'err'); }
   bsy = false;
 }
 
@@ -4428,29 +4507,29 @@ async function handleBrw(files) {
     for (let j = 0; j < files.length; j++) {
       const file = files[j];
       if (file.name.endsWith('.zip')) {
-        log('Extracting ' + file.name + ' (' + fmtB(file.size) + ')...');
+        log(t('file.extracting', 'Extracting {name} ({size})...', {name: file.name, size: fmtB(file.size)}));
         const r = await fetch('/api/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream' },
           body: file
         });
         const d = await r.json();
-        log('Extracted ' + d.files + ' files', 'ok');
+        log(t('file.extracted', 'Extracted {count} files', {count: d.files}), 'ok');
       } else {
         const ck = await fetch('/api/file_exists?name=' + encodeURIComponent(file.name));
         const ce = await ck.json();
         if (ce.exists) {
           const ok = await confirmReplace(file.name);
-          if (!ok) { log('Skipped ' + file.name); continue }
+          if (!ok) { log(t('file.skipped', 'Skipped {name}', {name: file.name})); continue }
         }
-        log('Uploading ' + file.name + ' (' + fmtB(file.size) + ')...');
+        log(t('status.uploading_sized', 'Uploading {name} ({size})...', {name: file.name, size: fmtB(file.size)}));
         const r = await fetch('/api/upload_file?name=' + encodeURIComponent(file.name), {
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream' },
           body: file
         });
         const d = await r.json();
-        if (d.ok) log('Added ' + file.name, 'ok');
+        if (d.ok) log(t('file.added', 'Added {name}', {name: file.name}), 'ok');
         else log(d.error, 'err');
       }
     }
@@ -4461,7 +4540,7 @@ async function handleBrw(files) {
     /* folders start collapsed */
     renderF();
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false;
 }
@@ -4471,13 +4550,13 @@ async function dlZip() {
   if (bsy) return;
   bsy = true; renderTB();
   try {
-    log('Downloading zip...');
+    log(t('file.download_zip', 'Downloading zip...'));
     const b = await fetchSaveResult('/api/download');
     const s = si >= 0 ? S[si] : null;
     dl(b, s ? (s.title_id + '_' + s.save_name + '.zip') : 'save.zip');
-    log('Downloaded ' + fmtB(b.size), 'ok');
+    log(t('file.downloaded_size', 'Downloaded {size}', {size: fmtB(b.size)}), 'ok');
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false; renderTB();
 }
@@ -4488,20 +4567,60 @@ async function dlBin() {
   bsy = true; renderTB();
   const s = S[si];
   try {
-    log('Unmounting to finalize...');
+    log(t('saves.unmounting_finalize', 'Unmounting to finalize...'));
     await fetch('/api/unmount'); mt = false;
-    log('Downloading encrypted save...');
+    log(t('file.download_encrypted', 'Downloading encrypted save...'));
     const isPS4 = s.type === 'ps4';
     const r = await fetch('/api/download_raw?idx=' + si);
     const b = await r.blob();
     const fname = isPS4 ? (s.title_id + '_' + s.save_name + '_enc.zip') : (s.title_id + '_' + s.save_name);
     dl(b, fname);
-    log('Downloaded ' + fmtB(b.size), 'ok');
+    log(t('file.downloaded_size', 'Downloaded {size}', {size: fmtB(b.size)}), 'ok');
     si = -1; renderL(); renderTB(); renderCt();
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false;
+}
+
+/* Translate the status messages sent by the PS5 without changing the API fields. */
+function cloudConfigError(message) {
+  switch (message) {
+    case 'Cannot read /data/garlic/cloud.json': return t('cloud.config_unreadable', message);
+    case 'FTP TLS is not supported in Phase 1': return t('cloud.ftp_tls_unsupported', message);
+    case 'FTP host/user/pass are required': return t('cloud.ftp_fields_required', message);
+    case 'Invalid FTP port': return t('cloud.ftp_port_invalid', message);
+    case 'Cloud backup is disabled': return t('cloud.disabled', message);
+    case 'FTP backup target is not enabled': return t('cloud.ftp_target_disabled', message);
+    default: return message;
+  }
+}
+
+function cloudBackupActivity(message) {
+  if (!message) return t('cloud.uploading', 'uploading');
+  if (message === 'Packaging backup ZIP') return t('cloud.packaging_zip', message);
+  const upload = message.match(/^Uploading (title )?(.+)$/);
+  if (upload) return upload[1]
+    ? t('cloud.uploading_game', 'Uploading title {title}', {title: upload[2]})
+    : t('status.uploading_file', 'Uploading {name}', {name: upload[2]});
+  const step = message.match(/^(Local backup|USB backup|FTP backup|Drive queue) (done|failed) \((\d+)\/(\d+)\)$/);
+  if (!step) return message;
+  const targets = {
+    'Local backup': t('cloud.target_local', 'Local backup'),
+    'USB backup': t('cloud.target_usb', 'USB backup'),
+    'FTP backup': t('cloud.target_ftp', 'FTP backup'),
+    'Drive queue': t('cloud.target_drive', 'Drive queue')
+  };
+  const vars = {target: targets[step[1]], count: step[3], total: step[4]};
+  return step[2] === 'done' ? t('cloud.target_done', '{target} done ({count}/{total})', vars)
+    : t('cloud.target_failed', '{target} failed ({count}/{total})', vars);
+}
+
+function cloudBackupDestination(message) {
+  const result = /^(\d+)\/(\d+) targets complete: (.*)$/.exec(message);
+  return result ? t('cloud.targets_complete', '{count}/{total} targets complete: {paths}', {
+    count: result[1], total: result[2], paths: result[3]
+  }) : message;
 }
 
 async function pollCloudStatus() {
@@ -4509,7 +4628,7 @@ async function pollCloudStatus() {
     const r = await fetch('/api/cloud/status');
     const d = await r.json();
     if (d.running) {
-      const msg = 'Cloud backup: ' + (d.active || 'uploading')
+      const msg = t('cloud.progress', 'Cloud backup: {activity}', {activity: cloudBackupActivity(d.active)})
         + (d.progress ? ' (' + d.progress + '%)' : '');
       if (msg !== lastCloudProgress) {
         lastCloudProgress = msg;
@@ -4522,14 +4641,16 @@ async function pollCloudStatus() {
     cloudAwaiting = false;
     cloudBusy = false;
     if (cloudPoll) { clearInterval(cloudPoll); cloudPoll = null; }
-    if (d.last_ok) log('Cloud backup uploaded to ' + d.last_remote, 'ok');
-    else log('Cloud backup failed: ' + (d.last_error || d.config_error || 'unknown error'), 'err');
+    if (d.last_ok) log(t('cloud.uploaded', 'Cloud backup uploaded to {destination}', {destination: cloudBackupDestination(d.last_remote)}), 'ok');
+    else log(t('cloud.backup_failed', 'Cloud backup failed: {error}', {
+      error: cloudConfigError(d.last_error || d.config_error) || t('common.unknown_error', 'unknown error')
+    }), 'err');
   } catch (e) {
     cloudAwaiting = false;
     cloudBusy = false;
     lastCloudProgress = '';
     if (cloudPoll) { clearInterval(cloudPoll); cloudPoll = null; }
-    log('Cloud status failed: ' + e.message, 'err');
+    log(t('cloud.status_failed', 'Cloud status failed: {error}', {error: e.message}), 'err');
   }
   bsy = false; renderTB(); renderCt();
 }
@@ -4558,16 +4679,16 @@ function xhrPutWithProgress(url, token, blob, onProgress) {
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve(xhr);
-      else reject(new Error('Drive upload failed: HTTP ' + xhr.status + ' ' + xhr.responseText));
+      else reject(new Error(t('drive.upload_failed', 'Drive upload failed: HTTP {status} {error}', {status: xhr.status, error: xhr.responseText})));
     };
-    xhr.onerror = () => reject(new Error('Drive upload network error'));
+    xhr.onerror = () => reject(new Error(t('drive.upload_network_error', 'Drive upload network error')));
     xhr.send(blob);
   });
 }
 
 async function uploadBlobToDrive(blob, filename, cfg) {
   const gd = cfg.google_drive || {};
-  if (!gd.folder_id) throw new Error('Google Drive Folder ID is required');
+  if (!gd.folder_id) throw new Error(t('drive.folder_required', 'Google Drive Folder ID is required'));
   const token = await driveAccessToken(cfg);
   const metadata = { name: filename, mimeType: 'application/zip' };
   metadata.parents = [gd.folder_id];
@@ -4584,15 +4705,15 @@ async function uploadBlobToDrive(blob, filename, cfg) {
   if (!init.ok) {
     const errText = await init.text();
     if (init.status === 403 && errText.indexOf('Service Accounts do not have storage quota') >= 0) {
-      throw new Error('Service accounts cannot upload to normal My Drive folders because they have no storage quota. Use OAuth2 Refresh Token auth for personal My Drive, or a Shared Drive with a service account.');
+      throw new Error(t('drive.service_quota', 'Service accounts cannot upload to normal My Drive folders because they have no storage quota. Use OAuth2 Refresh Token auth for personal My Drive, or a Shared Drive with a service account.'));
     }
-    throw new Error('Drive session failed: HTTP ' + init.status + ' ' + errText);
+    throw new Error(t('drive.session_failed', 'Drive session failed: HTTP {status} {error}', {status: init.status, error: errText}));
   }
   const session = init.headers.get('Location');
-  if (!session) throw new Error('Drive did not return an upload session');
+  if (!session) throw new Error(t('drive.session_missing', 'Drive did not return an upload session'));
   const xhr = await xhrPutWithProgress(session, token, blob, (loaded, total) => {
     const pct = Math.round(loaded * 100 / total);
-    log('Google Drive upload ' + pct + '% (' + fmtB(loaded) + '/' + fmtB(total) + ')');
+    log(t('drive.progress', 'Google Drive upload {percent}% ({loaded}/{total})', {percent: pct, loaded: fmtB(loaded), total: fmtB(total)}));
   });
   let result = {};
   try { result = JSON.parse(xhr.responseText || '{}'); } catch(e) {}
@@ -4618,19 +4739,20 @@ async function googleDriveBackup(packageUrl, fallbackName, label) {
   const targets = cfg.backup_targets || {};
   const driveTarget = (targets.google_drive && targets.google_drive.enabled) || cfg.provider === 'google_drive';
   if (!driveTarget || (gd.mode || 'browser') !== 'browser') return false;
-  log('Packaging ' + label + ' for Google Drive...');
+  log(t('drive.packaging', 'Packaging {label} for Google Drive...', {label}));
   const pr = await fetch(packageUrl);
   const ct = pr.headers.get('Content-Type') || '';
   if (ct.indexOf('application/json') >= 0) {
     const d = await pr.json();
-    throw new Error(d.error || 'Package failed');
+    throw new Error(d.error || t('drive.package_failed', 'Package failed'));
   }
-  if (!pr.ok) throw new Error('Package failed: HTTP ' + pr.status);
+  if (!pr.ok) throw new Error(t('drive.package_http_failed', 'Package failed: HTTP {status}', {status: pr.status}));
   const blob = await pr.blob();
   const filename = filenameFromDisposition(pr.headers.get('Content-Disposition'), fallbackName);
-  log('Uploading ' + filename + ' (' + fmtB(blob.size) + ') to Google Drive...');
+  log(t('drive.uploading', 'Uploading {name} ({size}) to Google Drive...', {name: filename, size: fmtB(blob.size)}));
   const result = await uploadBlobToDrive(blob, filename, cfg);
-  log('Google Drive upload complete' + (result.id ? ': ' + result.id : ''), 'ok');
+  log(result.id ? t('drive.upload_complete_id', 'Google Drive upload complete: {id}', {id: result.id})
+    : t('drive.upload_complete', 'Google Drive upload complete'), 'ok');
   return true;
 }
 
@@ -4644,8 +4766,27 @@ function hasPs5BackupTargets(cfg) {
 
 let queueDraining = false;
 
+function autoBackupResult(message) {
+  if (!message) return t('auto.none', 'none');
+  switch (message) {
+    case 'Auto backup started': return t('auto.started', message);
+    case 'Console resumed; rescanned saves': return t('auto.console_resumed', message);
+    case 'Auto backup skipped: no enabled backup targets': return t('auto.no_targets', message);
+    case 'No save changes detected after close': return t('auto.no_changes', message);
+    case 'Auto backup failed: out of memory': return t('auto.out_of_memory', message);
+  }
+  const watching = /^Watching running title (.+)$/.exec(message);
+  if (watching) return t('auto.watching', 'Watching running title {title}', {title: watching[1]});
+  const settling = /^Detected title close; waiting (\d+)s for save settle$/.exec(message);
+  if (settling) return t('auto.settling', 'Detected title close; waiting {seconds}s for save settle', {seconds: settling[1]});
+  const failure = /^Auto backup failed: (.+)$/.exec(message);
+  if (failure) return t('auto.backup_failed', 'Auto backup failed: {error}', {error: cloudConfigError(failure[1])});
+  return cloudConfigError(message);
+}
+
 async function refreshAutoStatus() {
-  if (!$('autoStatus')) return;
+  const status = $('autoStatus');
+  if (!status) return;
   try {
     const r = await fetch('/api/cloud/auto_status');
     const d = await r.json();
@@ -4653,13 +4794,13 @@ async function refreshAutoStatus() {
     if (!d.auto_enabled) mode = t('auto.disabled', 'auto backup disabled in config');
     else if (!d.cloud_enabled) mode = t('auto.cloud_disabled', 'cloud backup disabled in config');
     else if (d.config_error) mode = t('auto.config_error', 'config error');
-    $('autoStatus').innerHTML = t('auto.watcher', 'Watcher') + ': ' + (d.watcher_running ? t('auto.running', 'running') : t('auto.stopped', 'stopped'))
+    status.innerHTML = t('auto.watcher', 'Watcher') + ': ' + (d.watcher_running ? t('auto.running', 'running') : t('auto.stopped', 'stopped'))
       + ' | ' + t('auto.mode', 'Mode') + ': ' + esc(mode)
       + ' | ' + t('auto.current', 'Running') + ': ' + esc(d.current_title || t('auto.none', 'none'))
-      + ' | ' + t('auto.last', 'Last') + ': ' + esc(d.last_result || t('auto.none', 'none'))
+      + ' | ' + t('auto.last', 'Last') + ': ' + esc(autoBackupResult(d.last_result))
       + ' | ' + t('auto.pending', 'Pending Drive queue') + ': ' + (d.pending_count || 0);
   } catch (e) {
-    $('autoStatus').textContent = t('auto.status_failed', 'Auto status failed: {error}', {error: e.message});
+    status.textContent = t('auto.status_failed', 'Auto status failed: {error}', {error: e.message});
   }
 }
 
@@ -4669,7 +4810,7 @@ async function loadDriveQueueStatus() {
     const d = await r.json();
     if (d.error) throw new Error(d.error);
     const count = (d.queue || []).length;
-    if (count) log('Pending Google Drive backup queue: ' + count);
+    if (count) log(t('drive.pending_count', 'Pending Google Drive backup queue: {count}', {count}));
     return d.queue || [];
   } catch (e) {
     if ($('autoStatus')) $('autoStatus').textContent = t('auto.queue_failed', 'Queue status failed: {error}', {error: e.message});
@@ -4686,26 +4827,27 @@ async function drainDriveQueue(manual) {
     if (cfg.provider !== 'google_drive' || (gd.mode || 'browser') !== 'browser') return;
     const queue = await loadDriveQueueStatus();
     if (!queue.length) {
-      if (manual) log('No pending Google Drive backups');
+      if (manual) log(t('drive.queue_empty', 'No pending Google Drive backups'));
       return;
     }
     await driveAccessToken(cfg);
     for (const item of queue) {
       const id = item.id;
       const filename = (item.filename || id) + '.zip';
-      log('Uploading queued backup ' + filename + '...');
+      log(t('drive.queue_uploading', 'Uploading queued backup {name}...', {name: filename}));
       const pr = await fetch('/api/cloud/queue_download?id=' + encodeURIComponent(id));
-      if (!pr.ok) throw new Error('Queue download failed: HTTP ' + pr.status);
+      if (!pr.ok) throw new Error(t('drive.queue_download_failed', 'Queue download failed: HTTP {status}', {status: pr.status}));
       const blob = await pr.blob();
       const result = await uploadBlobToDrive(blob, filename, cfg);
       const done = await fetch('/api/cloud/queue_done?id=' + encodeURIComponent(id), { method: 'POST' });
       const dd = await done.json();
       if (dd.error) throw new Error(dd.error);
-      log('Queued Drive upload complete' + (result.id ? ': ' + result.id : ''), 'ok');
+      log(result.id ? t('drive.queue_upload_complete_id', 'Queued Drive upload complete: {id}', {id: result.id})
+        : t('drive.queue_upload_complete', 'Queued Drive upload complete'), 'ok');
     }
     refreshAutoStatus();
   } catch (e) {
-    if (manual) log('Pending Drive upload failed: ' + e.message, 'err');
+    if (manual) log(t('drive.queue_upload_failed', 'Pending Drive upload failed: {error}', {error: e.message}), 'err');
   } finally {
     queueDraining = false;
   }
@@ -4718,7 +4860,7 @@ async function cloudBackupSave(idx) {
   try {
     if (mt) {
       bsy = true; renderTB();
-      log('Unmounting to finalize encrypted save...');
+      log(t('saves.unmounting_encrypted', 'Unmounting to finalize encrypted save...'));
       await fetch('/api/unmount');
       mt = false; cf = [];
       bsy = false; renderTB();
@@ -4729,15 +4871,15 @@ async function cloudBackupSave(idx) {
       s.title_id + '/' + s.save_name);
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
-    log('Starting cloud backup for ' + s.title_id + '/' + s.save_name + '...');
+    log(t('cloud.start', 'Starting cloud backup for {save}...', {save: s.title_id + '/' + s.save_name}));
     const r = await fetch('/api/cloud/upload?idx=' + idx + '&mode=enc');
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Cloud backup running in background...');
+    log(t('cloud.background', 'Cloud backup running in background...'));
     startCloudPoll();
   } catch (e) {
     cloudBusy = false;
-    log('Cloud backup failed: ' + e.message, 'err');
+    log(t('cloud.backup_failed', 'Cloud backup failed: {error}', {error: e.message}), 'err');
     bsy = false; renderTB(); renderCt();
   }
 }
@@ -4748,7 +4890,7 @@ async function cloudBackupTitle(titleId) {
   try {
     if (mt) {
       bsy = true; renderTB();
-      log('Unmounting to finalize encrypted save...');
+      log(t('saves.unmounting_encrypted', 'Unmounting to finalize encrypted save...'));
       await fetch('/api/unmount');
       mt = false; cf = [];
       bsy = false; renderTB();
@@ -4756,18 +4898,18 @@ async function cloudBackupTitle(titleId) {
     const cfg = await loadCloudConfigForAction();
     const handled = await googleDriveBackup('/api/cloud/package_title?id=' + encodeURIComponent(titleId),
       titleId + '_all_enc.zip',
-      'all saves in ' + titleId);
+      t('cloud.all_saves', 'all saves in {title}', {title: titleId}));
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
-    log('Starting cloud backup for all saves in ' + titleId + '...');
+    log(t('cloud.start_title', 'Starting cloud backup for all saves in {title}...', {title: titleId}));
     const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc');
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Cloud backup running in background...');
+    log(t('cloud.background', 'Cloud backup running in background...'));
     startCloudPoll();
   } catch (e) {
     cloudBusy = false;
-    log('Cloud backup failed: ' + e.message, 'err');
+    log(t('cloud.backup_failed', 'Cloud backup failed: {error}', {error: e.message}), 'err');
     bsy = false; renderTB(); renderCt();
   }
 }
@@ -4779,7 +4921,7 @@ async function dumpUsb() {
   try {
     const ul = await fetch('/api/usb_list');
     const ud = await ul.json();
-    if (!ud.usb || ud.usb.length === 0) { log('No USB drive detected', 'err'); return; }
+    if (!ud.usb || ud.usb.length === 0) { log(t('saves.usb_none', 'No USB drive detected'), 'err'); return; }
     if (ud.usb.length === 1) {
       dumpUsbTo(ud.usb[0]);
     } else {
@@ -4793,7 +4935,7 @@ async function dumpUsb() {
       m.style.transform = 'translate(-50%,-50%)'; m.style.position = 'fixed';
       document.body.appendChild(m);
     }
-  } catch (e) { log('Error detecting USB: ' + e.message, 'err'); }
+  } catch (e) { log(t('saves.usb_detection_error', 'Error detecting USB: {error}', {error: e.message}), 'err'); }
 }
 
 async function dumpUsbTo(usbNum) {
@@ -4801,14 +4943,14 @@ async function dumpUsbTo(usbNum) {
   bsy = true; renderTB();
   const s = S[si];
   try {
-    log('Mounting & dumping decrypted ' + s.title_id + '/' + s.save_name + ' to USB ' + usbNum + '...');
+    log(t('export.usb_dump_single', 'Mounting & dumping decrypted {save} to USB {usb}...', {save: s.title_id + '/' + s.save_name, usb: usbNum}));
     const r = await fetch('/api/dump_usb?idx=' + si + '&usb=' + usbNum);
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Dumped decrypted save to ' + d.path, 'ok');
+    log(t('export.usb_dumped_single', 'Dumped decrypted save to {path}', {path: d.path}), 'ok');
     mt = null; cf = []; renderTB(); renderF();
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false; renderTB();
 }
@@ -4825,16 +4967,16 @@ async function importUsb() {
   }
   bsy = true; renderTB();
   try {
-    log('Importing ' + s.title_id + '/' + s.save_name + ' to system...');
+    log(t('import.to_system', 'Importing {save} to system...', {save: s.title_id + '/' + s.save_name}));
     const r = await fetch('/api/import_usb_save?idx=' + si + '&uid=' + encodeURIComponent(curUid));
     const d = await r.json();
     if (d.error) throw new Error(d.error);
-    log('Imported ' + d.title_id + '/' + d.dir_name, 'ok');
-    if (d.warning) log('Warning: ' + d.warning, 'warn');
+    log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');
+    if (d.warning) log(t('status.warning', 'Warning: {warning}', {warning: d.warning}), 'warn');
     await load();
     renderL();
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false; renderTB();
 }
@@ -4844,12 +4986,12 @@ async function um() {
   if (bsy) return;
   bsy = true; renderTB();
   try {
-    log('Unmounting...');
+    log(t('saves.unmounting', 'Unmounting...'));
     await fetch('/api/unmount'); mt = false;
     si = -1; renderL(); renderTB(); renderCt();
-    log('Unmounted', 'ok');
+    log(t('saves.unmounted', 'Unmounted'), 'ok');
   } catch (e) {
-    log('Error: ' + e.message, 'err');
+    log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false;
 }
@@ -4864,19 +5006,20 @@ async function unmountIfNeeded() {
 async function bulkExportTitle(titleId, decrypted) {
   await unmountIfNeeded();
   const apiUrl = decrypted ? '/api/export_title_dec' : '/api/export_title';
-  log((decrypted ? 'Exporting all decrypted saves for ' : 'Exporting all saves for ') + titleId + '...');
+  log(decrypted ? t('export.start_decrypted', 'Exporting all decrypted saves for {title}...', {title: titleId})
+    : t('export.start', 'Exporting all saves for {title}...', {title: titleId}));
   const r = await fetch(apiUrl + '?id=' + encodeURIComponent(titleId));
   const ct = r.headers.get('Content-Type') || '';
   if (ct.indexOf('application/json') >= 0) {
     const d = await r.json();
-    throw new Error(d.error || 'Export failed');
+    throw new Error(d.error || t('export.failed', 'Export failed'));
   }
-  if (!r.ok) throw new Error('Export failed: HTTP ' + r.status);
+  if (!r.ok) throw new Error(t('export.http_failed', 'Export failed: HTTP {status}', {status: r.status}));
   const b = await r.blob();
   const fallback = titleId + (decrypted ? '_dec_all.zip' : '_all.zip');
   const fn = filenameFromDisposition(r.headers.get('Content-Disposition'), fallback);
   dl(b, fn);
-  log('Downloaded ' + titleId + ' (' + fmtB(b.size) + ')', 'ok');
+  log(t('export.downloaded', 'Downloaded {title} ({size})', {title: titleId, size: fmtB(b.size)}), 'ok');
 }
 
 function waitCloudUploadDone() {
@@ -4889,13 +5032,13 @@ function waitCloudUploadDone() {
         if (d.running) {
           if (Date.now() - started > 600000) {
             clearInterval(iv);
-            reject(new Error('Cloud upload timed out after 10 minutes'));
+            reject(new Error(t('cloud.upload_timeout', 'Cloud upload timed out after 10 minutes')));
           }
           return;
         }
         clearInterval(iv);
         if (d.last_ok) resolve(d);
-        else reject(new Error(d.last_error || d.config_error || 'Cloud upload failed'));
+        else reject(new Error(d.last_error || d.config_error || t('cloud.upload_failed', 'Cloud upload failed')));
       } catch (e) {
         clearInterval(iv);
         reject(e);
@@ -4908,31 +5051,35 @@ async function bulkCloudBackupTitle(titleId) {
   await unmountIfNeeded();
   const handled = await googleDriveBackup('/api/cloud/package_title?id=' + encodeURIComponent(titleId),
     titleId + '_all_enc.zip',
-    'all saves in ' + titleId);
+    t('cloud.all_saves', 'all saves in {title}', {title: titleId}));
   if (handled) return;
   cloudBusy = true;
   const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc');
   const d = await r.json();
   if (d.error) throw new Error(d.error);
-  log('Cloud backup uploading all saves in ' + titleId + '...');
+  log(t('cloud.uploading_title', 'Cloud backup uploading all saves in {title}...', {title: titleId}));
   await waitCloudUploadDone();
   cloudBusy = false;
-  log('Cloud backup done: ' + titleId, 'ok');
+  log(t('cloud.done_title', 'Cloud backup done: {title}', {title: titleId}), 'ok');
 }
 
 async function bulkQueue(kind) {
   if (bsy || bulkRunning) return;
   const titles = visibleBulkTitles().filter(t => bulkSel.has(t));
   if (!titles.length) {
-    log('No titles selected for bulk queue', 'err');
+    log(t('bulk.none_selected', 'No titles selected for bulk queue'), 'err');
     return;
   }
-  const labels = { dec: 'export all decrypted', enc: 'export all saves', cloud: 'cloud backup all' };
+  const labels = {
+    dec: t('toolbar.export_decrypted', 'export all decrypted'),
+    enc: t('toolbar.export_all', 'export all saves'),
+    cloud: t('toolbar.cloud_all', 'cloud backup all')
+  };
   bulkRunning = true;
   bsy = true;
   updateBulkBar();
   renderTB();
-  log('Bulk queue: ' + titles.length + ' title(s) — ' + (labels[kind] || kind));
+  log(t('bulk.queue', 'Bulk queue: {count} title(s) — {operation}', {count: titles.length, operation: labels[kind] || kind}));
   let ok = 0, fail = 0;
   for (let n = 0; n < titles.length; n++) {
     const titleId = titles[n];
@@ -4944,7 +5091,7 @@ async function bulkQueue(kind) {
       ok++;
     } catch (e) {
       fail++;
-      log('Bulk item failed: ' + e.message, 'err');
+      log(t('bulk.item_failed', 'Bulk item failed: {error}', {error: e.message}), 'err');
       cloudBusy = false;
     }
   }
@@ -4955,7 +5102,8 @@ async function bulkQueue(kind) {
   renderL();
   renderTB();
   renderCt();
-  log('Bulk queue finished: ' + ok + ' ok' + (fail ? ', ' + fail + ' failed' : ''), fail ? 'err' : 'ok');
+  log(fail ? t('bulk.finished_with_failures', 'Bulk queue finished: {count} ok, {failed} failed', {count: ok, failed: fail})
+    : t('bulk.finished', 'Bulk queue finished: {count} ok', {count: ok}), fail ? 'err' : 'ok');
 }
 
 /* ── Download helper ───────────────────────────────── */
@@ -4986,14 +5134,14 @@ async function shutdown() {
       const response = await fetch(url, {cache: 'no-store', signal: controller.signal});
       const result = await response.json();
       if (!response.ok || result.error && !result.state)
-        throw serverError(result.error || 'The shutdown request was rejected');
+        throw serverError(result.error || t('shutdown.request_rejected', 'The shutdown request was rejected'));
       return result;
     } finally { clearTimeout(timer); }
   }
   function checkStatus(status) {
     if (!status || !['running', 'draining', 'failed'].includes(status.state)
         || !Number.isSafeInteger(status.pid) || status.pid <= 0)
-      throw serverError('Invalid shutdown status received');
+      throw serverError(t('shutdown.invalid_status', 'Invalid shutdown status received'));
     return status;
   }
   function showResult(title, message) {
@@ -5002,10 +5150,10 @@ async function shutdown() {
     bg.innerHTML = '<div class="modal" style="text-align:center">'
       + '<h3 style="font-size:18px;margin-bottom:16px">' + esc(title) + '</h3>'
       + '<p style="color:var(--dm);margin-bottom:12px">' + esc(message) + '</p>'
-      + '<button class="mbtn">Refresh page</button>'
-      + '<button class="mbtn-s" style="margin-left:8px">Close</button>'
-      + '<p style="color:var(--dm);margin:16px 0 12px">by earthonion</p>'
-      + '<iframe src="https://github.com/sponsors/earthonion/button" title="Sponsor earthonion" height="32" width="114" style="border:0;border-radius:6px"></iframe>'
+      + '<button class="mbtn">' + t('shutdown.refresh_page', 'Refresh page') + '</button>'
+      + '<button class="mbtn-s" style="margin-left:8px">' + t('common.close', 'Close') + '</button>'
+      + '<p style="color:var(--dm);margin:16px 0 12px">' + t('shutdown.author', 'by earthonion') + '</p>'
+      + '<iframe src="https://github.com/sponsors/earthonion/button" title="' + esc(t('shutdown.sponsor', 'Sponsor earthonion')) + '" height="32" width="114" style="border:0;border-radius:6px"></iframe>'
       + '</div>';
     bg.querySelector('.mbtn').onclick = () => window.location.reload();
     bg.querySelector('.mbtn-s').onclick = () => bg.remove();
@@ -5016,10 +5164,10 @@ async function shutdown() {
     if (before.state !== 'draining') {
       const result = await request('/api/shutdown');
       if (!result.ok || result.shutdown !== 'pending')
-        throw serverError(result.error || 'Shutdown was not acknowledged');
+        throw serverError(result.error || t('shutdown.not_acknowledged', 'Shutdown was not acknowledged'));
     }
     accepted = true;
-    log('Shutdown requested — waiting for transfers and native save cleanup...', 'warn');
+    log(t('shutdown.requested', 'Shutdown requested — waiting for transfers and native save cleanup...'), 'warn');
     const deadline = Date.now() + 120000;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -5027,25 +5175,28 @@ async function shutdown() {
       if (remaining <= 0) break;
       const status = checkStatus(await request('/api/shutdown/status', Math.min(5000, remaining)));
       if (status.state === 'failed') {
-        log('Shutdown cleanup failed: ' + (status.error || 'Cleanup could not be confirmed')
-          + '. Use Kill GarlicMgr again to retry.', 'err');
+        log(t('shutdown.cleanup_failed', 'Shutdown cleanup failed: {error}. Use Kill GarlicMgr again to retry.', {
+          error: status.error || t('shutdown.cleanup_unconfirmed', 'Cleanup could not be confirmed')
+        }), 'err');
         return;
       }
       if (status.state === 'running' && status.pid !== before.pid) {
-        log('GarlicMgr restarted with a new process. Refresh the page to use the new instance.', 'warn');
-        showResult('GarlicMgr restarted', 'A new instance is running. Refresh the page before continuing.');
+        log(t('shutdown.restart_help', 'GarlicMgr restarted with a new process. Refresh the page to use the new instance.'), 'warn');
+        showResult(t('shutdown.restarted', 'GarlicMgr restarted'),
+          t('shutdown.new_instance', 'A new instance is running. Refresh the page before continuing.'));
         return;
       }
     }
-    log('Still waiting for shutdown cleanup. Completion has not been confirmed; use Kill GarlicMgr again to check or retry.', 'warn');
+    log(t('shutdown.still_waiting', 'Still waiting for shutdown cleanup. Completion has not been confirmed; use Kill GarlicMgr again to check or retry.'), 'warn');
   } catch (error) {
     if (error && error.shutdownServerError) {
-      log('Shutdown failed: ' + error.message + '. Use Kill GarlicMgr again to retry.', 'err');
+      log(t('shutdown.failed', 'Shutdown failed: {error}. Use Kill GarlicMgr again to retry.', {error: error.message}), 'err');
     } else if (accepted) {
-      log('Disconnected while waiting for shutdown. This does not confirm a clean exit; refresh the page to check the console.', 'warn');
-      showResult('GarlicMgr disconnected', 'The connection closed while waiting. A clean exit has not been confirmed. Refresh the page to check.');
+      log(t('shutdown.disconnected_warning', 'Disconnected while waiting for shutdown. This does not confirm a clean exit; refresh the page to check the console.'), 'warn');
+      showResult(t('shutdown.disconnected', 'GarlicMgr disconnected'),
+        t('shutdown.connection_closed', 'The connection closed while waiting. A clean exit has not been confirmed. Refresh the page to check.'));
     } else {
-      log('Could not contact GarlicMgr to request shutdown. Refresh the page and retry.', 'err');
+      log(t('shutdown.unreachable', 'Could not contact GarlicMgr to request shutdown. Refresh the page and retry.'), 'err');
     }
   } finally {
     shutdown.pending = false;
@@ -5056,6 +5207,7 @@ async function shutdown() {
 /* ── Init ──────────────────────────────────────────── */
 async function init() {
   applyLanguage();
+  updateBulkBar();
   if (window.innerWidth <= 768) $('drawer').classList.add('collapsed');
   else drawerOpen = true;
   updateDrawer();
