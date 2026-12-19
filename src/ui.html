@@ -813,7 +813,7 @@ function upload(url, file, onProgress, respType) {
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     if (job) xhr.setRequestHeader('X-Garlic-Transfer', job.id);
     if (respType) xhr.responseType = respType;
-    xhr.timeout = job ? 0 : 300000;
+    xhr.timeout = job ? 0 : 3600000;
     if (job) job.xhrs.add(xhr);
     const done = () => { if (job) job.xhrs.delete(xhr); };
     xhr.upload.onprogress = e => {
@@ -1387,6 +1387,8 @@ async function renderSettings() {
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
       + '<input id="setTargetUsb" type="checkbox" ' + (usbTarget.enabled ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.usb_folder', 'USB folder') + '</label>'
       + settingsInput('setTargetUsbPath', t('settings.usb_folder', 'USB Folder'), usbTarget.path || '/mnt/usb0/garlic-backups')
+      + settingsInput('setTargetKeepLast', t('settings.keep_last', 'Keep last N backups per title (0 = keep all)'), String(targets.keep_last || 0), 'number', 'min="0" max="1000" step="1"')
+      + '<div style="font-size:10px;color:var(--dm);margin:-4px 0 8px">' + t('settings.keep_last_help', 'Applies to Local and USB folders. After a successful backup, older ZIPs of the same title/save are deleted. FTP and Google Drive are not affected.') + '</div>'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
       + '<input id="setTargetFtp" type="checkbox" ' + (ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> FTP</label>'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
@@ -1500,7 +1502,8 @@ async function saveCloudSettings() {
         path: $('setTargetUsbPath').value.trim() || '/mnt/usb0/garlic-backups'
       },
       ftp: { enabled: $('setTargetFtp').checked },
-      google_drive: { enabled: $('setTargetDrive').checked }
+      google_drive: { enabled: $('setTargetDrive').checked },
+      keep_last: Math.min(1000, Math.max(0, parseInt($('setTargetKeepLast').value || '0', 10) || 0))
     },
     google_drive: {
       mode: $('setDriveMode').value,
@@ -3079,6 +3082,20 @@ async function importDropOne(files, folderName, isPS4 = false) {
   let totalSize = 0;
   for (const f of files) totalSize += f.size;
 
+  /* Newer games reject a freshly formatted PS5 image as corrupted. When the
+   * user already has this save, rebuild inside a copy of the native image. */
+  let native = -1;
+  if (!isPS4) {
+    try {
+      const sfoFile = Array.from(files).find(f => /sce_sys\/param\.sfo$/i.test(f._path || f.webkitRelativePath || f.name));
+      const sfo = {};
+      for (const e of parseSfo(await sfoFile.arrayBuffer()).entries) sfo[e.key] = e.value;
+      const saves = (await (await fetch('/api/saves')).json()).saves || [];
+      native = saves.findIndex(s => s.type === 'ps5' && !s.backup && !s.usb && s.uid === curUid
+        && s.title_id === sfo.TITLE_ID && s.save_name === 'sdimg_' + sfo.SAVEDATA_DIRECTORY);
+    } catch (e) {}
+  }
+
   /* Step 1: create PFS image */
   log(t('import.creating_pfs', 'Creating PFS image for import ({size} of files)...', {size: fmtB(totalSize)}));
   renderImportStage(t('status.creating_pfs', 'Creating PFS image...'), t('import.preparing_console', 'Preparing the save for your console.'));
@@ -3177,8 +3194,42 @@ function browseEncFile() {
 }
 
 /* ── Import encrypted save ─────────────────────────── */
+async function prepareImportSaves(files) {
+  const encrypted = [], archives = [];
+  for (const file of files) {
+    if (/\.zip$/i.test(file.name)) archives.push(file);
+    else encrypted.push(file);
+  }
+  const saves = encrypted.length ? await collectEncryptedSaves(encrypted) : [];
+  for (const archive of archives) {
+    const extracted = await extractOnlineZip(archive);
+    if (extracted.some(file => /(^|\/)sce_sys\/param\.sfo$/i.test(file._path))) {
+      const groups = groupOnlineSaves(extracted);
+      for (let i = 0; i < groups.length; i++) {
+        saves.push({
+          imgFile: {name: archive.name + ' / save ' + (i + 1)},
+          files: groups[i],
+          folderName: archive.name + ' / save ' + (i + 1),
+          isPS4: false,
+        });
+      }
+    } else {
+      if (extracted.some(file => !/^sdimg_/i.test(file._path.split('/').pop()))) {
+        throw new Error('Archive contains no decrypted save or encrypted PS5 images');
+      }
+      for (const file of extracted) saves.push({imgFile: file, isPS4: false});
+    }
+  }
+  return saves;
+}
+
+async function importSave(save) {
+  if (save.files) return importDropOne(save.files, save.folderName, save.isPS4);
+  return importEncryptedOne(save);
+}
+
 async function importEncrypted(files) {
-  return runSaveBatch(files, 'Import', importEncryptedOne);
+  return runSaveBatch(files, 'Import', importSave, prepareImportSaves);
 }
 
 async function importEncryptedOne(save) {
@@ -4495,8 +4546,7 @@ async function dlZip() {
   bsy = true; renderTB();
   try {
     log(t('file.download_zip', 'Downloading zip...'));
-    const r = await fetch('/api/download');
-    const b = await r.blob();
+    const b = await fetchSaveResult('/api/download');
     const s = si >= 0 ? S[si] : null;
     dl(b, s ? (s.title_id + '_' + s.save_name + '.zip') : 'save.zip');
     log(t('file.downloaded_size', 'Downloaded {size}', {size: fmtB(b.size)}), 'ok');

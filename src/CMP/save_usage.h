@@ -19,9 +19,9 @@ typedef struct {
 
 /* Measure registration usage without modifying SFO metadata or filesystem
  * geometry. fs_* are a mounted filesystem's statfs units/counts; supply all
- * zero when native statistics are unavailable. Capacity preference is the
- * SFO's declared 64 KiB units, then the measured filesystem, then the image's
- * logical byte capacity. SYSTEM_BLOCKS is preserved, not added to that quota.
+ * zero when native statistics are unavailable. Capacity is the largest of the
+ * SFO's declared 64 KiB units, the measured filesystem and the image's logical
+ * byte capacity. SYSTEM_BLOCKS is preserved, not added to that quota.
  *
  * size_kib records occupied bytes rounded up to KiB, not the whole capacity.
  * File-byte fallback is an estimate: it does not claim to include directory,
