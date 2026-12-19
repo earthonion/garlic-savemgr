@@ -1372,6 +1372,8 @@ async function renderSettings() {
       + settingsInput('setAutoSettle', t('settings.settle_seconds', 'Settle Delay Seconds After Close'), String(auto.settle_seconds || 15), 'number')
       + '<div style="font-size:10px;color:var(--dm);margin:-4px 0 8px">' + t('settings.settle_help', 'Upload runs once after a watched game closes, then waits this many seconds for saves to finish writing.') + '</div>'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
+      + '<input id="setAutoDecrypted" type="checkbox" ' + (auto.decrypted ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.decrypted_auto', 'Store automatic backups as decrypted files (_dec.zip)') + '</label>'
+      + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
       + '<input id="setAutoQueueDrive" type="checkbox" ' + (auto.queue_for_browser_drive !== false ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.queue_drive', 'Queue Google Drive backups for browser upload') + '</label>'
       + '<div id="autoStatus" style="font-size:11px;color:var(--dm);margin-top:8px">' + t('settings.auto_loading', 'Auto status loading...') + '</div>'
       + '</div>'
@@ -1389,7 +1391,7 @@ async function renderSettings() {
       + '<input id="setTargetFtp" type="checkbox" ' + (ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> FTP</label>'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx);font-weight:700;margin-top:10px">'
       + '<input id="setTargetDrive" type="checkbox" ' + (driveTarget.enabled || (!targets.google_drive && cfg.provider === 'google_drive') ? 'checked' : '') + ' style="accent-color:var(--ac);width:16px;height:16px"> ' + t('settings.drive_browser', 'Google Drive browser upload') + '</label>'
-      + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.destinations_help', 'Manual and auto title backups write one encrypted/restorable ZIP to every enabled destination. Drive uploads are handled by the browser queue.') + '</div>'
+      + '<div style="font-size:11px;color:var(--dm);margin-top:6px">' + t('settings.destinations_help', 'Manual backups stay encrypted/restorable. Automatic backups use the format selected above and write to every enabled destination. Drive uploads are handled by the browser queue.') + '</div>'
       + '</div>'
       + '<div id="driveSettings" style="margin-top:14px">'
       + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">Google Drive</div>'
@@ -1517,6 +1519,7 @@ async function saveCloudSettings() {
       auto_enabled: $('setAutoEnabled').checked,
       poll_seconds: parseInt($('setAutoPoll').value || '5', 10),
       settle_seconds: parseInt($('setAutoSettle').value || '15', 10),
+      decrypted: $('setAutoDecrypted').checked,
       queue_for_browser_drive: $('setAutoQueueDrive').checked
     }
   };

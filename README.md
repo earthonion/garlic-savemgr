@@ -20,6 +20,10 @@ npm run test:ui
 
 Native PFS creation and save installation still require validation on a PS5.
 
+## GTA6 decrypted imports
+
+Decrypted GTA6 imports (`PPSA01547`, `PPSA29660`, and `PPSA38500`) automatically rebuild their second-layer encrypted `ASAV` payloads from each save's `chives.dat` before installation. Keep `chives.dat` with the decrypted files. Multisave ZIPs are processed independently, one metadata file and container at a time; encrypted image imports are not reprocessed.
+
 ## Cloud Backups
 
 Open the Settings tab in the web UI to edit `/data/garlic/cloud.json`.
@@ -42,6 +46,7 @@ You can also create the file manually:
     "enabled": true,
     "poll_seconds": 5,
     "settle_seconds": 15,
+    "decrypted": false,
     "queue_for_browser_drive": true
   },
   "backup_targets": {
@@ -106,10 +111,12 @@ For Google Drive browser mode, the Drive folder ID is required. Folder names lik
 
 When `auto_backup.enabled` is true, Garlic SaveMgr starts a watcher thread. It probes the PS5 LNC symbols for the running Big App title, snapshots watched save mtimes/sizes when a title starts, then waits `settle_seconds` after the title closes before backing up changed saves. If the LNC probe is unavailable, it falls back to mtime polling for watched titles.
 
+Set `auto_backup.decrypted` to true to mount each save and store its files in a decrypted `_dec.zip` instead of the default encrypted/restorable `_enc.zip`. Decrypted archives include the recovered `param.sfo` and `chives.json` metadata. This option applies only to automatic backups; manual cloud backups remain encrypted/restorable.
+
 Auto upload behavior:
 
-- FTP uploads immediately from the PS5 using the same encrypted/restorable title ZIP as Cloud Backup All.
-- Local and USB targets write immediately from the PS5 using the same encrypted/restorable title ZIP as Cloud Backup All. Files are written as `.tmp` first, then renamed to `.zip` when complete.
+- FTP uploads immediately from the PS5 using the title ZIP selected by the automatic-backup format setting.
+- Local and USB targets write immediately from the PS5 using that same title ZIP. Files are written as `.tmp` first, then renamed to `.zip` when complete.
 - Google Drive browser mode writes pending ZIPs to `/data/garlic/cloud_queue/`. The Settings page polls the queue and uploads pending backups when the browser is open with valid Drive auth.
 - Google Drive direct mode remains unsupported, but can still queue browser uploads when `queue_for_browser_drive` is true.
 
