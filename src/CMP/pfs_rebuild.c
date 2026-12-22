@@ -114,7 +114,7 @@ int garlic_creation_record_current(const char *path) {
     int read_result = chives_read_image(path, &actual);
     if (read_result < 0)
         return -1;
-    int record_result = legacy_creation_record(path, &actual);
+    int record_result = legacy_creation_record(path, NULL);
     logprintf("[GarlicMgr] fresh provenance: read=%d record=%d blocks=%llu fs_ext=%u\n",
               read_result, record_result, (unsigned long long)actual.block_count, actual.fs_ext);
     return record_result;
