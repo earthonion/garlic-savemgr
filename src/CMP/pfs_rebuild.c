@@ -98,7 +98,7 @@ static int legacy_creation_record(const char *path, const chives_geometry_t *exp
     if (!path || strlen(path) >= sizeof(g_legacy_creation.path) ||
         chives_read_image(path, &actual) < 0 ||
         (expected && (!garlic_legacy_geometry_matches(&actual) || !legacy_geometry_equal(expected, &actual))) ||
-        (actual.block_size_bytes == CMP_PFS_NATIVE_BLOCK_BYTES && !legacy_protected_region_empty(path)) ||
+        (expected && actual.block_size_bytes == CMP_PFS_NATIVE_BLOCK_BYTES && !legacy_protected_region_empty(path)) ||
         legacy_image_identity(path, &st, key) < 0)
         return -1;
     g_legacy_creation.geometry = actual;
