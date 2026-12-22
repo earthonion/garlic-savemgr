@@ -100,7 +100,7 @@ static int garlic_legacy_sfo_matches_impl(const chives_geometry_t *geometry, con
             return 0;
         seen |= field;
     }
-    return seen == 15 && data_blocks == geometry->block_count && system_blocks == 0;
+    return seen == 15 && (allow_native_size_mismatch || data_blocks == geometry->block_count) && system_blocks == 0;
 }
 
 int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
@@ -108,11 +108,7 @@ int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *
 }
 
 int garlic_legacy_sfo_matches_fresh(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
-    if (!geometry || !geometry->block_size_bytes) return 0;
-    uint64_t savedata_blocks = geometry->block_count * (uint64_t)geometry->block_size_bytes / 65536;
-    chives_geometry_t expected = *geometry;
-    expected.block_count = savedata_blocks;
-    return garlic_legacy_sfo_matches_impl(&expected, sfo, size, 1);
+    return garlic_legacy_sfo_matches_impl(geometry, sfo, size, 1);
 }
 
 int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo, size_t size) {
@@ -149,19 +145,11 @@ int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo,
                 return 0;
             seen |= 1;
         } else if (key_length == 15 && !memcmp(key, "SAVEDATA_BLOCKS", 15)) {
-            uint64_t previous;
-            if (!garlic_metadata_blocks(value, format, length, &previous))
+            if (!garlic_metadata_blocks(value, format, length, &(uint64_t){0}))
                 return 0;
-            uint64_t blocks = geometry->block_count * (uint64_t)geometry->block_size_bytes / 65536;
-            if (length == 8) memcpy(sfo + data_offset + value_relative, &blocks, 8);
-            else {
-                uint32_t narrowed = (uint32_t)blocks;
-                memcpy(sfo + data_offset + value_relative, &narrowed, 4);
-            }
             seen |= 2;
         } else if (key_length == 13 && !memcmp(key, "SYSTEM_BLOCKS", 13)) {
-            uint64_t previous;
-            if (!garlic_metadata_blocks(value, format, length, &previous))
+            if (!garlic_metadata_blocks(value, format, length, &(uint64_t){0}))
                 return 0;
             uint64_t blocks = geometry->fs_ext;
             if (length == 8) memcpy(sfo + data_offset + value_relative, &blocks, 8);
