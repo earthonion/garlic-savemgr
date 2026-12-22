@@ -7663,7 +7663,6 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              http_json(sock,"{\"error\":\"Formatter geometry mismatch\"}"); return;
          }
          if (!is_ps4 && !preserve_geometry && garlic_creation_record_current(tmp) < 0) {
-            unlink(tmp);
             http_json(sock, "{\"error\":\"Cannot record fresh image geometry\"}"); return;
         }
         printf("[GarlicMgr] create_pfs: formatted OK (%s)\n", is_ps4 ? "PS4" : "PS5");

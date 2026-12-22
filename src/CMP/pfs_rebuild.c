@@ -111,9 +111,13 @@ static int legacy_creation_record(const char *path, const chives_geometry_t *exp
 }
 int garlic_creation_record_current(const char *path) {
     chives_geometry_t actual;
-    if (chives_read_image(path, &actual) < 0)
+    int read_result = chives_read_image(path, &actual);
+    if (read_result < 0)
         return -1;
-    return legacy_creation_record(path, &actual);
+    int record_result = legacy_creation_record(path, &actual);
+    logprintf("[GarlicMgr] fresh provenance: read=%d record=%d blocks=%llu fs_ext=%u\n",
+              read_result, record_result, (unsigned long long)actual.block_count, actual.fs_ext);
+    return record_result;
 }
 
 static int legacy_creation_matches(const char *path, const chives_geometry_t *actual) {
