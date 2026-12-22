@@ -221,15 +221,18 @@ static int legacy_verify_physical_sfo(const char *image, const uint8_t *sfo, uin
     chives_geometry_t actual;
     int geometry_ok = chives_read_image(image, &actual) == 0 && legacy_geometry_equal(&actual, expected);
     int protected_ok = actual.block_size_bytes != CMP_PFS_NATIVE_BLOCK_BYTES || legacy_protected_region_empty(image);
-    uint64_t read_savedata = chives_sfo_blocks(path, "SAVEDATA_BLOCKS");
-    uint64_t input_savedata = chives_sfo_blocks_mem(sfo, size, "SAVEDATA_BLOCKS");
-    uint64_t read_system = chives_sfo_blocks(path, "SYSTEM_BLOCKS");
-    uint64_t input_system = chives_sfo_blocks_mem(sfo, size, "SYSTEM_BLOCKS");
-    logprintf("[GarlicMgr] physical-SFO readback: ok=%d bytes=%d expected=%u geometry=%d protected=%d "
-              "savedata=%llu expected=%llu system=%llu expected=%llu\n",
-              ok, n, size, geometry_ok, protected_ok,
-              (unsigned long long)read_savedata, (unsigned long long)input_savedata,
-              (unsigned long long)read_system, (unsigned long long)input_system);
+    int mismatch = -1;
+    for (uint32_t i = 0; i < size; i++) {
+        if (check[i] != sfo[i]) {
+            mismatch = (int)i;
+            break;
+        }
+    }
+    logprintf("[GarlicMgr] physical-SFO readback: ok=%d bytes=%d expected=%u geometry=%d protected=%d mismatch=%d\n",
+              ok, n, size, geometry_ok, protected_ok, mismatch);
+    if (mismatch >= 0)
+        logprintf("[GarlicMgr] physical-SFO mismatch: actual=%02x expected=%02x\n",
+                  check[mismatch], sfo[mismatch]);
     if (!ok || !geometry_ok || !protected_ok) {
         ps5param_set_error(
             "Physical-SFO read-back or image-layout verification failed; output withheld");
