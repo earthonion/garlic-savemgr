@@ -219,8 +219,11 @@ static int legacy_verify_physical_sfo(const char *image, const uint8_t *sfo, uin
         return -EIO;
     }
     chives_geometry_t actual;
-    if (!ok || chives_read_image(image, &actual) < 0 || !legacy_geometry_equal(&actual, expected) ||
-        (actual.block_size_bytes == CMP_PFS_NATIVE_BLOCK_BYTES && !legacy_protected_region_empty(image))) {
+    int geometry_ok = chives_read_image(image, &actual) == 0 && legacy_geometry_equal(&actual, expected);
+    int protected_ok = actual.block_size_bytes != CMP_PFS_NATIVE_BLOCK_BYTES || legacy_protected_region_empty(image);
+    logprintf("[GarlicMgr] physical-SFO readback: ok=%d bytes=%d expected=%u geometry=%d protected=%d\n",
+              ok, n, size, geometry_ok, protected_ok);
+    if (!ok || !geometry_ok || !protected_ok) {
         ps5param_set_error(
             "Physical-SFO read-back or image-layout verification failed; output withheld");
         return -EIO;
