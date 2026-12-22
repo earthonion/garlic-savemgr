@@ -97,3 +97,65 @@ int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *
     }
     return seen == 15 && data_blocks == geometry->block_count && system_blocks == 0;
 }
+
+int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo, size_t size) {
+    if (!geometry || !sfo || size < CMP_SFO_HEADER_BYTES || size > CMP_PS5PARAM_MAX_SFO_BYTES ||
+        memcmp(sfo, "\0PSF", 4) || chives_le32(sfo + 4) != 0x00000101u)
+        return 0;
+    uint32_t key_offset = chives_le32(sfo + 8);
+    uint32_t data_offset = chives_le32(sfo + 12);
+    uint32_t entries = chives_le32(sfo + 16);
+    if (!entries || entries > (size - CMP_SFO_HEADER_BYTES) / 16 ||
+        key_offset < CMP_SFO_HEADER_BYTES + (size_t)entries * 16u || key_offset >= data_offset ||
+        data_offset > size)
+        return 0;
+    unsigned seen = 0;
+    for (uint32_t i = 0; i < entries; ++i) {
+        const uint8_t *entry = sfo + CMP_SFO_HEADER_BYTES + (size_t)i * 16u;
+        uint16_t key_relative = chives_le16(entry);
+        uint16_t format = chives_le16(entry + 2);
+        uint32_t length = chives_le32(entry + 4);
+        uint32_t capacity = chives_le32(entry + 8);
+        uint32_t value_relative = chives_le32(entry + 12);
+        if ((uint64_t)key_relative >= (uint64_t)data_offset - key_offset || length > capacity ||
+            value_relative > size - data_offset || capacity > size - data_offset - value_relative)
+            return 0;
+        const uint8_t *key = sfo + key_offset + key_relative;
+        size_t available = data_offset - (size_t)(key - sfo);
+        const uint8_t *terminator = memchr(key, 0, available);
+        if (!terminator || terminator == key || terminator - key > 127)
+            return 0;
+        size_t key_length = (size_t)(terminator - key);
+        const uint8_t *value = sfo + data_offset + value_relative;
+        if (key_length == 6 && !memcmp(key, "FORMAT", 6)) {
+            if (format != 0x0204 || !garlic_metadata_text(value, length, "ppr", 3))
+                return 0;
+            seen |= 1;
+        } else if (key_length == 15 && !memcmp(key, "SAVEDATA_BLOCKS", 15)) {
+            uint64_t previous;
+            if (!garlic_metadata_blocks(value, format, length, &previous))
+                return 0;
+            uint64_t blocks = geometry->block_count;
+            if (length == 8) memcpy(sfo + data_offset + value_relative, &blocks, 8);
+            else {
+                uint32_t narrowed = (uint32_t)blocks;
+                memcpy(sfo + data_offset + value_relative, &narrowed, 4);
+            }
+            seen |= 2;
+        } else if (key_length == 13 && !memcmp(key, "SYSTEM_BLOCKS", 13)) {
+            uint64_t previous;
+            if (!garlic_metadata_blocks(value, format, length, &previous))
+                return 0;
+            uint64_t blocks = geometry->fs_ext;
+            if (length == 8) memcpy(sfo + data_offset + value_relative, &blocks, 8);
+            else {
+                uint32_t narrowed = (uint32_t)blocks;
+                memcpy(sfo + data_offset + value_relative, &narrowed, 4);
+            }
+            seen |= 4;
+        }
+        if (seen == 7)
+            return 1;
+    }
+    return 0;
+}

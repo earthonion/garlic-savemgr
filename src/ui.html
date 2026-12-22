@@ -3526,7 +3526,7 @@ async function showExportModal(titleId, decrypted) {
     m.remove();
     const apiUrl = decrypted ? '/api/export_title_dec' : '/api/export_title';
     log((decrypted ? 'Exporting all decrypted saves for ' : 'Exporting all saves for ') + titleId + '...');
-    window.location.href = apiUrl + '?id=' + encodeURIComponent(titleId);
+    window.location.href = apiUrl + '?id=' + encodeURIComponent(titleId) + '&uid=' + encodeURIComponent(curUid);
   };
   m.querySelector('#emCancel').onclick = () => m.remove();
 
@@ -3553,7 +3553,7 @@ async function dumpTitleUsb(titleId, usbNum, decrypted) {
   const apiUrl = decrypted ? '/api/dump_title_dec_usb' : '/api/dump_title_usb';
   log((decrypted ? 'Dumping decrypted saves for ' : 'Dumping saves for ') + titleId + ' to USB ' + usbNum + '...');
   try {
-    const r = await fetch(apiUrl + '?id=' + encodeURIComponent(titleId) + '&usb=' + usbNum);
+    const r = await fetch(apiUrl + '?id=' + encodeURIComponent(titleId) + '&usb=' + usbNum + '&uid=' + encodeURIComponent(curUid));
     const d = await r.json();
     if (d.error) { log('Dump failed: ' + d.error, 'err'); return; }
     log('Dumped ' + d.copied + ' save(s) to ' + d.path, 'ok');
@@ -3610,7 +3610,7 @@ async function dumpAllUsb(usbNum) {
     const tid = titles[n];
     log('[' + (n + 1) + '/' + titles.length + '] ' + tid);
     try {
-      const r = await fetch('/api/dump_title_usb?id=' + encodeURIComponent(tid) + '&usb=' + usbNum);
+      const r = await fetch('/api/dump_title_usb?id=' + encodeURIComponent(tid) + '&usb=' + usbNum + '&uid=' + encodeURIComponent(curUid));
       const d = await r.json();
       if (d.error) { log('  Failed: ' + d.error, 'err'); fail++; continue; }
       totalCopied += d.copied || 0;
@@ -3633,11 +3633,11 @@ async function dumpAllUsb(usbNum) {
 
 async function deleteTitle(titleId) {
   closeCtxMenu();
-  const ok = await showConfirmModal(t('confirm.delete_title', 'Delete all saves for {title}? This cannot be undone.', {title: esc(titleId)}));
+  const ok = await showConfirmModal(t('confirm.delete_title', 'Delete this profile\'s saves for {title}? This cannot be undone.', {title: esc(titleId)}));
   if (!ok) return;
   log('Deleting all saves for ' + titleId + '...');
   try {
-    const r = await fetch('/api/delete_title?id=' + encodeURIComponent(titleId));
+    const r = await fetch('/api/delete_title?id=' + encodeURIComponent(titleId) + '&uid=' + encodeURIComponent(curUid));
     const d = await r.json();
     if (d.error) { log('Delete failed: ' + d.error, 'err'); return; }
     log('Deleted ' + d.deleted + ' save(s) for ' + titleId, 'ok');
@@ -4763,7 +4763,7 @@ async function cloudBackupTitle(titleId) {
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
     log('Starting cloud backup for all saves in ' + titleId + '...');
-    const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc');
+    const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid));
     const d = await r.json();
     if (d.error) throw new Error(d.error);
     log('Cloud backup running in background...');
@@ -4914,7 +4914,7 @@ async function bulkCloudBackupTitle(titleId) {
     'all saves in ' + titleId);
   if (handled) return;
   cloudBusy = true;
-  const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc');
+  const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid));
   const d = await r.json();
   if (d.error) throw new Error(d.error);
   log('Cloud backup uploading all saves in ' + titleId + '...');

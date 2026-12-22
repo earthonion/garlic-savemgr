@@ -96,8 +96,8 @@ static int legacy_creation_record(const char *path, const chives_geometry_t *exp
     struct stat st;
     uint8_t key[CMP_PFS_SEALED_KEY_BYTES];
     if (!path || strlen(path) >= sizeof(g_legacy_creation.path) ||
-        chives_read_image(path, &actual) < 0 || !garlic_legacy_geometry_matches(&actual) ||
-        !legacy_geometry_equal(expected, &actual) ||
+        chives_read_image(path, &actual) < 0 ||
+        (expected && (!garlic_legacy_geometry_matches(&actual) || !legacy_geometry_equal(expected, &actual))) ||
         (actual.block_size_bytes == CMP_PFS_NATIVE_BLOCK_BYTES && !legacy_protected_region_empty(path)) ||
         legacy_image_identity(path, &st, key) < 0)
         return -1;
@@ -109,6 +109,13 @@ static int legacy_creation_record(const char *path, const chives_geometry_t *exp
     g_legacy_creation.active = 1;
     return 0;
 }
+int garlic_creation_record_current(const char *path) {
+    chives_geometry_t actual;
+    if (chives_read_image(path, &actual) < 0)
+        return -1;
+    return legacy_creation_record(path, &actual);
+}
+
 static int legacy_creation_matches(const char *path, const chives_geometry_t *actual) {
     struct stat st;
     uint8_t key[CMP_PFS_SEALED_KEY_BYTES];
@@ -229,7 +236,8 @@ int finalize_ps5_sfo(const char *image, const uint8_t *sfo, uint32_t size, int f
     } else if (fresh && g_legacy_creation.active && !legacy_creation_matches(image, &actual)) {
         ps5param_set_error("Physical-SFO creation identity changed; output withheld");
     } else if (actual.has_fs_ext && actual.fs_ext == 0) {
-        if ((fresh && !legacy_creation_matches(image, &actual)) ||
+        if ((fresh && (!legacy_creation_matches(image, &actual) ||
+                       !garlic_legacy_sfo_normalize(&actual, (uint8_t *)sfo, size))) ||
             !garlic_legacy_sfo_matches(&actual, sfo, size) ||
             (actual.block_size_bytes == CMP_PFS_NATIVE_BLOCK_BYTES && !legacy_protected_region_empty(image))) {
             ps5param_set_error(
