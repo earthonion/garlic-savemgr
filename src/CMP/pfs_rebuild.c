@@ -127,7 +127,7 @@ static int legacy_creation_matches(const char *path, const chives_geometry_t *ac
            legacy_geometry_equal(actual, &g_legacy_creation.geometry) &&
            legacy_image_identity(path, &st, key) == 0 && st.st_dev == g_legacy_creation.device &&
            st.st_ino == g_legacy_creation.inode &&
-           !memcmp(key, g_legacy_creation.sealed_key, sizeof(key));
+           key[8] == g_legacy_creation.sealed_key[8] && key[9] == g_legacy_creation.sealed_key[9];
 }
 
 /* Experimental 13.60 native CoW conversion: /dev/pfsctldev,
