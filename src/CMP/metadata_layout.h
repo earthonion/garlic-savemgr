@@ -12,6 +12,7 @@
 int garlic_legacy_geometry_matches(const chives_geometry_t *geometry);
 
 int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size);
+int garlic_legacy_sfo_matches_fresh(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size);
 int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo, size_t size);
 
 #endif

@@ -27,11 +27,12 @@ int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
            (geometry->block_size_bytes == 32768 || geometry->block_size_bytes == 65536) &&
            geometry->has_fs_ext == 1 && geometry->fs_ext == 0 &&
            geometry->backup_header_count == 1 && geometry->mode_raw == 0x000d &&
-           geometry->original_image_size_bytes ==
-               geometry->block_count * (uint64_t)geometry->block_size_bytes;
+           (allow_native_size_mismatch || geometry->original_image_size_bytes ==
+               geometry->block_count * (uint64_t)geometry->block_size_bytes);
 }
 
-int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
+static int garlic_legacy_sfo_matches_impl(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size,
+                                          int allow_native_size_mismatch) {
     if (!garlic_legacy_geometry_matches(geometry) || !sfo || size < CMP_SFO_HEADER_BYTES ||
         size > CMP_PS5PARAM_MAX_SFO_BYTES || memcmp(sfo, "\0PSF", 4) ||
         chives_le32(sfo + 4) != 0x00000101u)
@@ -96,6 +97,14 @@ int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *
         seen |= field;
     }
     return seen == 15 && data_blocks == geometry->block_count && system_blocks == 0;
+}
+
+int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
+    return garlic_legacy_sfo_matches_impl(geometry, sfo, size, 0);
+}
+
+int garlic_legacy_sfo_matches_fresh(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
+    return garlic_legacy_sfo_matches_impl(geometry, sfo, size, 1);
 }
 
 int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo, size_t size) {

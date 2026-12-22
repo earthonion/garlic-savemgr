@@ -242,7 +242,8 @@ int finalize_ps5_sfo(const char *image, const uint8_t *sfo, uint32_t size, int f
     } else if (actual.has_fs_ext && actual.fs_ext == 0) {
         int creation_ok = !fresh || legacy_creation_matches(image, &actual);
         int normalize_ok = !fresh || garlic_legacy_sfo_normalize(&actual, (uint8_t *)sfo, size);
-        int matches_ok = garlic_legacy_sfo_matches(&actual, sfo, size);
+        int matches_ok = fresh ? garlic_legacy_sfo_matches_fresh(&actual, sfo, size)
+                               : garlic_legacy_sfo_matches(&actual, sfo, size);
         int protected_ok = actual.block_size_bytes != CMP_PFS_NATIVE_BLOCK_BYTES || legacy_protected_region_empty(image);
         logprintf("[GarlicMgr] physical-SFO checks: creation=%d normalize=%d matches=%d protected=%d\n",
                   creation_ok, normalize_ok, matches_ok, protected_ok);
