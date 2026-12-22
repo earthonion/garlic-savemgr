@@ -108,7 +108,11 @@ int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *
 }
 
 int garlic_legacy_sfo_matches_fresh(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size) {
-    return garlic_legacy_sfo_matches_impl(geometry, sfo, size, 1);
+    if (!geometry || !geometry->block_size_bytes) return 0;
+    uint64_t savedata_blocks = geometry->block_count * (uint64_t)geometry->block_size_bytes / 65536;
+    chives_geometry_t expected = *geometry;
+    expected.block_count = savedata_blocks;
+    return garlic_legacy_sfo_matches_impl(&expected, sfo, size, 1);
 }
 
 int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo, size_t size) {
@@ -148,7 +152,7 @@ int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo,
             uint64_t previous;
             if (!garlic_metadata_blocks(value, format, length, &previous))
                 return 0;
-            uint64_t blocks = geometry->block_count;
+            uint64_t blocks = geometry->block_count * (uint64_t)geometry->block_size_bytes / 65536;
             if (length == 8) memcpy(sfo + data_offset + value_relative, &blocks, 8);
             else {
                 uint32_t narrowed = (uint32_t)blocks;
