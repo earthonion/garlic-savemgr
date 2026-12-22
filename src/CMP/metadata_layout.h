@@ -10,6 +10,7 @@
 #include "chives.h"
 
 int garlic_legacy_geometry_matches(const chives_geometry_t *geometry);
+int garlic_legacy_geometry_matches_ex(const chives_geometry_t *geometry, int allow_native_size_mismatch);
 
 int garlic_legacy_sfo_matches(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size);
 int garlic_legacy_sfo_matches_fresh(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size);

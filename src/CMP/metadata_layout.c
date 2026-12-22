@@ -21,7 +21,7 @@ static int garlic_metadata_blocks(const uint8_t *value, uint16_t format, uint32_
     return 0;
 }
 
-int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
+int garlic_legacy_geometry_matches_ex(const chives_geometry_t *geometry, int allow_native_size_mismatch) {
     return geometry && chives_geometry_valid(geometry) && !geometry->is_ps4 &&
            geometry->version == 2 &&
            (geometry->block_size_bytes == 32768 || geometry->block_size_bytes == 65536) &&
@@ -31,9 +31,13 @@ int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
                geometry->block_count * (uint64_t)geometry->block_size_bytes);
 }
 
+int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
+    return garlic_legacy_geometry_matches_ex(geometry, 0);
+}
+
 static int garlic_legacy_sfo_matches_impl(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size,
                                           int allow_native_size_mismatch) {
-    if (!garlic_legacy_geometry_matches(geometry) || !sfo || size < CMP_SFO_HEADER_BYTES ||
+    if (!garlic_legacy_geometry_matches_ex(geometry, allow_native_size_mismatch) || !sfo || size < CMP_SFO_HEADER_BYTES ||
         size > CMP_PS5PARAM_MAX_SFO_BYTES || memcmp(sfo, "\0PSF", 4) ||
         chives_le32(sfo + 4) != 0x00000101u)
         return 0;
