@@ -37,11 +37,16 @@ jobs:
               xxd unzip ca-certificates curl \
               clang-18 llvm-18 lld-18
 
-      - name: Download PS5 Payload SDK
+      - name: Build PS5 Payload SDK from source
+        # The latest SDK *release* can lag master and miss the newest
+        # firmware's kernel offsets. v0.50 (2026-11-19) predates 14.40 and
+        # 14.42 support (added 2026-12-07 / 2026-12-18), so a payload built
+        # against releases/latest aborts in the crt before main() on those
+        # firmwares and the tool silently never starts (no :8082). Build the
+        # SDK from master so releases track current firmware support.
         run: |
-          curl -fLsS -o /tmp/ps5-payload-sdk.zip \
-            https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
-          unzip -q /tmp/ps5-payload-sdk.zip -d /tmp
+          git clone --depth 1 https://github.com/ps5-payload-dev/sdk /tmp/ps5-sdk-src
+          make -C /tmp/ps5-sdk-src DESTDIR=/tmp/ps5-payload-sdk install
 
       - name: Build
         run: make PS5_PAYLOAD_SDK=/tmp/ps5-payload-sdk
