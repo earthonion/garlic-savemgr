@@ -37,11 +37,11 @@ jobs:
               xxd unzip ca-certificates curl \
               clang-18 llvm-18 lld-18
 
-      - name: Download PS5 Payload SDK
+      - name: Build PS5 Payload SDK from source
         run: |
-          curl -fLsS -o /tmp/ps5-payload-sdk.zip \
-            https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
-          unzip -q /tmp/ps5-payload-sdk.zip -d /tmp
+          git clone https://github.com/ps5-payload-dev/sdk.git /tmp/ps5-sdk-src
+          git -C /tmp/ps5-sdk-src checkout --detach dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+          make -C /tmp/ps5-sdk-src DESTDIR=/tmp/ps5-payload-sdk install
 
       - name: Build
         run: make PS5_PAYLOAD_SDK=/tmp/ps5-payload-sdk
