@@ -3693,7 +3693,9 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
     return strspn(title_id + 4, "0123456789") == 5;
 }
 
-static void auto_save_title_id(const char *running, char *save_id, size_t save_sz) {
+static void auto_save_title_id(const char *app_id, char *save_id, size_t save_sz) {
+    char running[32]; /* the caller may pass the same buffer for both */
+    snprintf(running, sizeof(running), "%s", app_id);
     save_id[0] = 0;
     if (strncmp(running, "PPSA", 4) == 0) {
         char path[MAX_PATH_LEN];
