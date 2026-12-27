@@ -3539,6 +3539,7 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
             snprintf(save_dir, sizeof(save_dir), "%s/%s", stage_root, g_saves[i].save_name);
         else
             snprintf(save_dir, sizeof(save_dir), "%s/%s/%s", stage_root, g_saves[i].user_id, g_saves[i].save_name);
+         recursive_mkdir(save_dir); /* the profile folder does not exist yet */
          if (copy_dir_recursive_impl(g_mount_point, save_dir, 1) < 0) {
              unmount_save();
              snprintf(err, err_sz, "Cannot export decrypted files for %s", g_saves[i].save_name);
@@ -3547,7 +3548,7 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
          if (ps5param_cached_for_mount(g_mount_point)) {
              char sfo_path[MAX_PATH_LEN];
              snprintf(sfo_path, sizeof(sfo_path), "%s/sce_sys/param.sfo", save_dir);
-             if (ps5param_write_sfo(sfo_path, ps5param_cache_data(), ps5param_cache_size()) < 0) {
+             if (install_sfo_file(sfo_path, ps5param_cache_data(), ps5param_cache_size()) < 0) {
                  unmount_save();
                  snprintf(err, err_sz, "Cannot restore param.sfo for %s", g_saves[i].save_name);
                  goto fail;
@@ -3749,7 +3750,9 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
     return strspn(title_id + 4, "0123456789") == 5;
 }
 
-static void auto_save_title_id(const char *running, char *save_id, size_t save_sz) {
+static void auto_save_title_id(const char *app_id, char *save_id, size_t save_sz) {
+    char running[32]; /* the caller may pass the same buffer for both */
+    snprintf(running, sizeof(running), "%s", app_id);
     save_id[0] = 0;
     if (strncmp(running, "PPSA", 4) == 0) {
         char path[MAX_PATH_LEN];
