@@ -8,3 +8,4 @@ test-results/
 playwright-report/
 tests/chives_zip_test
 tests/second_layer_test
+build/
