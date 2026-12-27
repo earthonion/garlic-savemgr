@@ -1434,7 +1434,8 @@ async function renderSettings() {
       + settingsInput('setAutoPoll', t('settings.poll_seconds', 'Poll Interval Seconds'), String(auto.poll_seconds || 5), 'number')
       + settingsInput('setAutoSettle', t('settings.settle_seconds', 'Settle Delay Seconds After Close'), String(auto.settle_seconds || 15), 'number')
       + help(t('settings.settle_help', 'Upload runs once after a watched game closes, then waits this many seconds for saves to finish writing.'))
-      + check('setAutoDecrypted', auto.decrypted, t('settings.decrypted_auto', 'Store automatic backups as decrypted files (_dec.zip)'))
+      + lbl(t('settings.auto_format', 'Automatic Backup Format'))
+      + sel('setAutoFormat', [['encrypted', t('settings.format_encrypted', 'Encrypted, restorable (_enc.zip)')], ['decrypted', t('settings.format_decrypted', 'Decrypted files (_dec.zip)')], ['both', t('settings.format_both', 'Both, as two ZIPs')]], auto.both ? 'both' : auto.decrypted ? 'decrypted' : 'encrypted')
       + '<div id="autoQueueDriveRow">' + check('setAutoQueueDrive', auto.queue_for_browser_drive !== false, t('settings.queue_drive', 'Queue Google Drive backups for browser upload')) + '</div>'
       + '<div id="autoStatus" style="font-size:11px;color:var(--dm);margin-top:8px">' + t('settings.auto_loading', 'Auto status loading...') + '</div>'
       + '</div>'
@@ -1544,7 +1545,8 @@ async function saveCloudSettings() {
       auto_enabled: $('setAutoEnabled').checked,
       poll_seconds: parseInt($('setAutoPoll').value || '5', 10),
       settle_seconds: parseInt($('setAutoSettle').value || '15', 10),
-      decrypted: $('setAutoDecrypted').checked,
+      decrypted: $('setAutoFormat').value === 'decrypted',
+      both: $('setAutoFormat').value === 'both',
       queue_for_browser_drive: $('setAutoQueueDrive').checked
     }
   };

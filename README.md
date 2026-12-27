@@ -47,6 +47,7 @@ You can also create the file manually:
     "poll_seconds": 5,
     "settle_seconds": 15,
     "decrypted": false,
+    "both": false,
     "queue_for_browser_drive": true
   },
   "backup_targets": {
@@ -112,6 +113,8 @@ For Google Drive browser mode, the Drive folder ID is required. Folder names lik
 When `auto_backup.enabled` is true, Garlic SaveMgr starts a watcher thread. It probes the PS5 LNC symbols for the running Big App title, snapshots watched save mtimes/sizes when a title starts, then waits `settle_seconds` after the title closes before backing up changed saves. If the LNC probe is unavailable, it falls back to mtime polling for watched titles.
 
 Set `auto_backup.decrypted` to true to mount each save and store its files in a decrypted `_dec.zip` instead of the default encrypted/restorable `_enc.zip`. Decrypted archives include the recovered `param.sfo` and `chives.json` metadata. This option applies only to automatic backups; manual cloud backups remain encrypted/restorable.
+
+Set `auto_backup.both` to true to get both ZIPs, `_enc.zip` and `_dec.zip`, with the same timestamp. It wins over `decrypted`. The encrypted backup is stored first, so a problem while decrypting never costs it. If the game is started again before the decrypted backup begins, that part is skipped and reported.
 
 Auto upload behavior:
 

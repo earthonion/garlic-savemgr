@@ -329,6 +329,7 @@
      int settle_seconds;
      int queue_for_browser_drive;
      int decrypted;
+     int both; /* encrypted and decrypted; wins over decrypted */
  } cloud_auto_config_t;
 
  typedef struct {
@@ -623,6 +624,7 @@
      cfg->auto_backup.settle_seconds = json_get_object_int_default(json, "auto_backup", "settle_seconds",
          json_get_int_default(json, "settle_seconds", cfg->auto_backup.settle_seconds));
      cfg->auto_backup.decrypted = json_get_object_bool_default(json, "auto_backup", "decrypted", 0);
+     cfg->auto_backup.both = json_get_object_bool_default(json, "auto_backup", "both", 0);
      cfg->auto_backup.queue_for_browser_drive = json_get_object_bool_default(json, "auto_backup", "queue_for_browser_drive",
          json_get_bool_default(json, "queue_for_browser_drive", cfg->auto_backup.queue_for_browser_drive));
      free(json);
@@ -735,6 +737,7 @@
          "    \"poll_seconds\": %d,\n"
          "    \"settle_seconds\": %d,\n"
          "    \"decrypted\": %s,\n"
+         "    \"both\": %s,\n"
          "    \"queue_for_browser_drive\": %s\n"
          "  },\n"
          "  \"backup_targets\": {\n"
@@ -773,6 +776,7 @@
          cfg->auto_backup.poll_seconds,
          cfg->auto_backup.settle_seconds,
          cfg->auto_backup.decrypted ? "true" : "false",
+         cfg->auto_backup.both ? "true" : "false",
          cfg->auto_backup.queue_for_browser_drive ? "true" : "false",
          cfg->targets.local.enabled ? "true" : "false", local_path,
          cfg->targets.usb.enabled ? "true" : "false", usb_path,
@@ -840,6 +844,7 @@
      cfg->auto_backup.settle_seconds = json_get_object_int_default(json, "auto_backup", "settle_seconds",
          json_get_int_default(json, "settle_seconds", cfg->auto_backup.settle_seconds));
      cfg->auto_backup.decrypted = json_get_object_bool_default(json, "auto_backup", "decrypted", 0);
+     cfg->auto_backup.both = json_get_object_bool_default(json, "auto_backup", "both", 0);
      cfg->auto_backup.queue_for_browser_drive = json_get_object_bool_default(json, "auto_backup", "queue_for_browser_drive",
          json_get_bool_default(json, "queue_for_browser_drive", cfg->auto_backup.queue_for_browser_drive));
 
@@ -4041,29 +4046,19 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      pthread_attr_destroy(&attr);
  }
 
- static void *cloud_upload_thread(void *arg) {
-     cloud_job_args_t *job = (cloud_job_args_t *)arg;
+ /* Store one ZIP in every enabled target. The caller owns the job and the job state. */
+ static int cloud_backup_run(const cloud_job_args_t *job, const cloud_config_t *config,
+                             int decrypted_auto, const char *stamp,
+                             char *out_err, size_t out_err_sz, char *out_remote, size_t out_remote_sz) {
+     cloud_config_t cfg = *config;
      char err[256] = {0};
      char remote_dir[768] = {0};
      char remote_name[256] = {0};
      char remote_full[1024] = {0};
-     cloud_config_t cfg;
-
-     if (cloud_load_config(&cfg, err, sizeof(err)) < 0) {
-         cloud_set_done(0, err, NULL);
-         free(job);
-         return NULL;
-     }
-     if (!cfg.enabled) {
-         cloud_set_done(0, "Cloud backup is disabled in config", NULL);
-         free(job);
-         return NULL;
-     }
      char *iobuf = malloc(BUF_SIZE);
      if (!iobuf) {
-         cloud_set_done(0, "Out of memory", NULL);
-         free(job);
-         return NULL;
+         snprintf(out_err, out_err_sz, "Out of memory");
+         return -1;
      }
 
      pthread_mutex_lock(&g_mtx);
@@ -4084,7 +4079,6 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      char file_names[2][512];
      char bin_path[MAX_PATH_LEN] = {0};
 
-     int decrypted_auto = job->auto_job && cfg.auto_backup.decrypted;
      char stage_root[MAX_PATH_LEN] = {0};
      if (job->is_title) {
          if (!cloud_title_is_watched(&cfg, job->title_id)) {
@@ -4098,8 +4092,6 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
                  : cloud_collect_title_files(job->title_id, job->user_id, &zfiles, &names, &allocs,
                                              &nfiles, &nallocs, err, sizeof(err));
              if (collected == 0) {
-                 char stamp[32];
-                 cloud_timestamp(stamp, sizeof(stamp));
                  cloud_remote_dir(&cfg, job->title_id, job->user_id,
                                   remote_dir, sizeof(remote_dir));
                  snprintf(remote_name, sizeof(remote_name), "%s_%s_%s_%s.zip",
@@ -4142,8 +4134,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          } else if (!cloud_title_is_watched(&cfg, s->title_id)) {
              snprintf(err, sizeof(err), "Title %s is not in watch_titles", s->title_id);
          } else if (cloud_build_single_files(&job->save, files, file_names, bin_path, &nfiles) == 0) {
-             char stamp[32], safe_save[128], safe_uid[32];
-             cloud_timestamp(stamp, sizeof(stamp));
+             char safe_save[128], safe_uid[32];
              snprintf(safe_save, sizeof(safe_save), "%s", s->save_name);
              sanitize_filename(safe_save);
              snprintf(safe_uid, sizeof(safe_uid), "%s", s->user_id);
@@ -4339,21 +4330,76 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      if (decrypted_auto && stage_root[0]) delete_recursive(stage_root);
      free(iobuf);
 
-     if (ret == 0) {
+     const char *format = !(job->auto_job && cfg.auto_backup.both) ? ""
+         : decrypted_auto ? "decrypted " : "encrypted ";
+     if (ret == 0)
          logprintf("[GarlicMgr] Cloud upload complete: %s\n", remote_full);
-        if (final_target_count > 0)
-            notify("Garlic SaveMgr: backup %d/%d done", final_success_count, final_target_count);
-        else
-            notify("Garlic SaveMgr: cloud backup complete");
-         cloud_set_done(1, NULL, remote_full);
-     } else {
+     else
          logprintf("[GarlicMgr] Cloud upload failed: %s\n", err);
-        if (final_target_count > 0)
-            notify("Garlic SaveMgr: backup %d/%d done", final_success_count, final_target_count);
-        else
-            notify("Garlic SaveMgr: cloud backup failed");
-         cloud_set_done(0, err[0] ? err : "Cloud upload failed", remote_full);
+     if (final_target_count > 0)
+         notify("Garlic SaveMgr: %sbackup %d/%d done", format, final_success_count, final_target_count);
+     else
+         notify("Garlic SaveMgr: %scloud backup %s", format, ret == 0 ? "complete" : "failed");
+     snprintf(out_err, out_err_sz, "%s", ret == 0 ? "" : err[0] ? err : "Cloud upload failed");
+     snprintf(out_remote, out_remote_sz, "%s", remote_full);
+     return ret;
+ }
+
+ static void *cloud_upload_thread(void *arg) {
+     cloud_job_args_t *job = (cloud_job_args_t *)arg;
+     char err[256] = {0};
+     char remote[1024] = {0};
+     cloud_config_t cfg;
+
+     if (cloud_load_config(&cfg, err, sizeof(err)) < 0) {
+         cloud_set_done(0, err, NULL);
+         free(job);
+         return NULL;
      }
+     if (!cfg.enabled) {
+         cloud_set_done(0, "Cloud backup is disabled in config", NULL);
+         free(job);
+         return NULL;
+     }
+
+     int both = job->auto_job && cfg.auto_backup.both;
+     int decrypted = job->auto_job && cfg.auto_backup.decrypted && !both;
+     char stamp[32];
+     cloud_timestamp(stamp, sizeof(stamp));
+     int ret = cloud_backup_run(job, &cfg, decrypted, stamp, err, sizeof(err), remote, sizeof(remote));
+
+     if (both) {
+         /* The encrypted backup came first and stands on its own. The decrypted one gets
+          * the same timestamp, so that the two can be matched. */
+         char dec_err[256] = {0}, dec_remote[1024] = {0};
+         char running[32] = {0};
+         if (auto_get_running_title(running, sizeof(running), NULL))
+             auto_save_title_id(running, running, sizeof(running));
+         int dec_ret = -1;
+         if (garlic_lifecycle_stopping())
+             snprintf(dec_err, sizeof(dec_err), "Garlic SaveMgr is stopping");
+         else if (strcmp(running, job->title_id) == 0)
+             snprintf(dec_err, sizeof(dec_err), "%s was started again", job->title_id);
+         else
+             dec_ret = cloud_backup_run(job, &cfg, 1, stamp, dec_err, sizeof(dec_err),
+                                        dec_remote, sizeof(dec_remote));
+         if (ret < 0 || dec_ret < 0) {
+             char text[256];
+             snprintf(text, sizeof(text), "encrypted: %.110s; decrypted: %.110s",
+                      ret < 0 ? err : "ok", dec_ret < 0 ? dec_err : "ok");
+             snprintf(err, sizeof(err), "%s", text);
+             logprintf("[GarlicMgr] Auto backup of %s: %s\n", job->title_id, err);
+             if (dec_ret < 0 && !dec_remote[0])
+                 notify("Garlic SaveMgr: no decrypted backup: %.110s", dec_err);
+             ret = -1;
+         } else {
+             char text[1024];
+             snprintf(text, sizeof(text), "encrypted: %.490s; decrypted: %.490s", remote, dec_remote);
+             snprintf(remote, sizeof(remote), "%s", text);
+         }
+     }
+
+     cloud_set_done(ret == 0, ret == 0 ? NULL : err, remote);
      free(job);
      return NULL;
  }
