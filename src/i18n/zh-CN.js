@@ -566,5 +566,6 @@ window.GARLIC_I18N['zh-CN'] = {
     'sfo.too_large': 'SFO 查看器只支持不超过 4 MB 的文件。较大的文件可用十六进制模式查看。',
     'sfo.read_http_failed': '无法读取 SFO（HTTP {status}）',
     'sfo.read_failed': '无法读取 SFO',
-    'sfo.incomplete': 'SFO 下载不完整。请重新打开文件重试。'
+    'sfo.incomplete': 'SFO 下载不完整。请重新打开文件重试。',
+'settings.provider': '服务提供方',
 };
