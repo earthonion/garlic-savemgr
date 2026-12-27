@@ -3487,6 +3487,7 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
             snprintf(save_dir, sizeof(save_dir), "%s/%s", stage_root, g_saves[i].save_name);
         else
             snprintf(save_dir, sizeof(save_dir), "%s/%s/%s", stage_root, g_saves[i].user_id, g_saves[i].save_name);
+         recursive_mkdir(save_dir); /* the profile folder does not exist yet */
          if (copy_dir_recursive_impl(g_mount_point, save_dir, 1) < 0) {
              unmount_save();
              snprintf(err, err_sz, "Cannot export decrypted files for %s", g_saves[i].save_name);
@@ -3495,7 +3496,7 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
          if (ps5param_cached_for_mount(g_mount_point)) {
              char sfo_path[MAX_PATH_LEN];
              snprintf(sfo_path, sizeof(sfo_path), "%s/sce_sys/param.sfo", save_dir);
-             if (ps5param_write_sfo(sfo_path, ps5param_cache_data(), ps5param_cache_size()) < 0) {
+             if (install_sfo_file(sfo_path, ps5param_cache_data(), ps5param_cache_size()) < 0) {
                  unmount_save();
                  snprintf(err, err_sz, "Cannot restore param.sfo for %s", g_saves[i].save_name);
                  goto fail;
