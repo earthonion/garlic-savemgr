@@ -3416,9 +3416,7 @@ static int cloud_upload_zip_file(const cloud_config_t *cfg, const char *remote_d
 }
 
 static void request_profile_uid(const char *url, char *uid, size_t uid_sz) {
-    uid[0] = 0;
-    const char *value = strstr(url, "uid=");
-    if (value) url_param_decode(value + 4, uid, uid_sz);
+    url_query_param(url, "uid", uid, uid_sz);
 }
 
 static int cloud_collect_title_files(const char *title_id, const char *uid, zip_file_t **out_files,
@@ -3520,8 +3518,8 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
          snprintf(err, err_sz, "Out of memory");
          return -1;
      }
-     if (user_id && user_id[0])
-         snprintf(stage_root, stage_root_sz, "/data/garlic/tmp/dec-auto/%s/%s", title_id, user_id);
+     if (uid[0])
+         snprintf(stage_root, stage_root_sz, "/data/garlic/tmp/dec-auto/%s/%s", title_id, uid);
      else
          snprintf(stage_root, stage_root_sz, "/data/garlic/tmp/dec-auto/%s", title_id);
      delete_recursive(stage_root);
@@ -3703,7 +3701,7 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
      }
      char stamp[32];
      cloud_timestamp(stamp, sizeof(stamp));
-     snprintf(filename, filename_sz, "%s_%s_%s_enc.zip", stamp, title_id, user_id);
+     snprintf(filename, filename_sz, "%s_%s_%s_enc.zip", stamp, title_id, uid);
      sanitize_filename(filename);
      int ret = cloud_zip_files_to_memory(zfiles, nfiles, iobuf, out, err, err_sz);
      cloud_free_title_files(names, allocs, nfiles, nallocs, zfiles);
@@ -6412,9 +6410,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
 
          /* Create USB destination dirs */
          char usb_base[64];
-         char uid[16];
-        request_profile_uid(url, uid, sizeof(uid));
-        snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
+         snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
          char tmp[MAX_PATH_LEN];
          snprintf(tmp, sizeof(tmp), "%s/PS5", usb_base); mkdir(tmp, 0777);
          snprintf(tmp, sizeof(tmp), "%s/PS5/SAVEDATA", usb_base); mkdir(tmp, 0777);
@@ -6703,9 +6699,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
 
          mem_buf_t pkg;
          char filename[256], err[256] = {0};
-         char uid[16];
-        request_profile_uid(url, uid, sizeof(uid));
-        if (cloud_package_title(tid, uid, iobuf, &pkg, filename, sizeof(filename), err, sizeof(err)) < 0) {
+         if (cloud_package_title(tid, uid, iobuf, &pkg, filename, sizeof(filename), err, sizeof(err)) < 0) {
              char eesc[512], json[768];
              json_escape(err, eesc, sizeof(eesc));
              snprintf(json, sizeof(json), "{\"error\":\"%s\"}", eesc);
@@ -9440,8 +9434,6 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          kernel_set_ucred_authid(getpid(), 0x4800000000000010ULL);
 
          /* Collect all saves matching this title_id (x2 for PS4 .bin companions) */
-        char uid[16];
-        request_profile_uid(url, uid, sizeof(uid));
          zip_file_t *zfiles = malloc(g_save_count * 2 * sizeof(zip_file_t));
          char **names = malloc(g_save_count * 2 * sizeof(char*));
          char **allocs = malloc(g_save_count * sizeof(char*));
@@ -9523,9 +9515,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          kernel_set_ucred_authid(getpid(), 0x4800000000000010ULL);
 
          /* Collect indices of saves matching this title */
-         char uid[16];
-        request_profile_uid(url, uid, sizeof(uid));
-        int *indices = malloc(g_save_count * sizeof(int));
+         int *indices = malloc(g_save_count * sizeof(int));
          int nidx = 0;
          for (int i = 0; i < g_save_count; i++)
              if (strcmp(g_saves[i].title_id, tid) == 0 && save_matches_profile(&g_saves[i], uid))
@@ -9861,7 +9851,6 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
       * Without usb=1 only system saves are deleted (disk + DB); with usb=1 only
       * the title's saves on USB drives are deleted. */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/delete_title", 17) == 0) {
-         int usb_mode = (strstr(url, "&usb=1") != NULL || strstr(url, "?usb=1") != NULL);
          char tid[64] = {0};
          char uid[16] = {0};
          char usb_s[8] = {0};
@@ -9878,9 +9867,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          kernel_set_ucred_uid(rpid, 0);
          kernel_set_ucred_authid(rpid, 0x4800000000000010ULL);
 
-         char uid[16];
-        request_profile_uid(url, uid, sizeof(uid));
-        int deleted = 0;
+         int deleted = 0;
          /* Track unique (uid, is_ps4) pairs for DB cleanup */
          typedef struct { char uid[16]; int is_ps4; } uid_entry_t;
          uid_entry_t uids[32];
@@ -10029,9 +10016,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
 
          const char *dump_uid = uid;
          char usb_base[64];
-         char uid[16];
-        request_profile_uid(url, uid, sizeof(uid));
-        snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
+         snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
          char tmp[MAX_PATH_LEN];
          snprintf(tmp, sizeof(tmp), "%s/PS5", usb_base); mkdir(tmp, 0777);
          snprintf(tmp, sizeof(tmp), "%s/PS5/SAVEDATA", usb_base); mkdir(tmp, 0777);
@@ -10106,9 +10091,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
 
          const char *dump_uid = uid;
          char usb_base[64];
-         char uid[16];
-        request_profile_uid(url, uid, sizeof(uid));
-        snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
+         snprintf(usb_base, sizeof(usb_base), "/mnt/usb%d", usb_num);
          char tmp[MAX_PATH_LEN];
          snprintf(tmp, sizeof(tmp), "%s/PS5", usb_base); mkdir(tmp, 0777);
          snprintf(tmp, sizeof(tmp), "%s/PS5/SAVEDATA", usb_base); mkdir(tmp, 0777);
