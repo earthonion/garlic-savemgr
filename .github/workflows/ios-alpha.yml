@@ -1,0 +1,21 @@
+name: iOS alpha
+on:
+  push:
+    branches: [ios-alpha]
+    paths: ['ios/**', '.github/workflows/ios-alpha.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GarlicSaveMgr-iOS-alpha
+          path: ios/*.ipa
+          if-no-files-found: error

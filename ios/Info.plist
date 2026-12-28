@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.garlicsaves.savemgr.ios</string>
+    <key>CFBundleName</key><string>GarlicSaveMgr</string>
+    <key>CFBundleDisplayName</key><string>SaveMgr Alpha</string>
+    <key>CFBundleExecutable</key><string>GarlicSaveMgr</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+    <key>MinimumOSVersion</key><string>16.0</string>
+    <key>UIDeviceFamily</key><array><integer>1</integer></array>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>UILaunchScreen</key><dict/>
+    <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>GarlicSaveMgr connects to the PS5 address you enter to list, download and back up saves.</string>
+    <key>NSAppTransportSecurity</key>
+    <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <key>CFBundleIcons</key>
+    <dict><key>CFBundlePrimaryIcon</key>
+        <dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict>
+    </dict>
+</dict>
+</plist>
