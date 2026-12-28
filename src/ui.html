@@ -17,6 +17,8 @@
 
     :root {
       color-scheme: dark;
+      --nav-height: 56px;
+      --log-height: clamp(90px, 17vh, 155px);
       --bg: #07090e; --s1: #0c0f16; --s2: #12161f; --s3: #1a1f2b;
       --bd: rgba(255,255,255,.08);
       --ac: #6366f1; --light: #818cf8; --ac2: #22d3ee; --gl: rgba(99,102,241,.12);
@@ -109,7 +111,7 @@
 
     /* ── Nav ─────────────────────────────────────────── */
     nav {
-      height: 56px; background: var(--s1);
+      height: var(--nav-height); background: var(--s1);
       border-bottom: 1px solid var(--bd);
       display: flex; align-items: center;
       padding: 0 20px; gap: 6px;
@@ -248,12 +250,14 @@
     .dest-card > label:hover { background: var(--gl) }
     .dest-card { overflow: hidden }
     #garlicStatus { color: var(--dm); overflow-wrap: anywhere }
-    .import-hub { width: min(100%, 580px); display: grid; gap: 16px }
+    /* Center the import controls in the viewport, accounting for the taller terminal. */
+    .ct.ctr:has(> .import-hub) { padding-top: calc(var(--log-height) - var(--nav-height) + 16px); padding-bottom: 16px }
+    .import-hub { width: min(100%, 580px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-inline: auto }
     .import-hub header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px }
     .import-hub h2 { font-size: 20px }
     .import-hub header p { color: var(--dm); font-size: 12px; overflow-wrap: anywhere }
     .import-hub strong { color: var(--tx) }
-    .import-hub #dz { width: 100%; max-width: none; padding: 24px; gap: 16px }
+    .import-hub #dz { width: 100%; max-width: none; padding: 24px; gap: 16px; margin: 0 auto }
     .import-local-actions, .import-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100% }
     .import-hub #dz .bbtn { min-width: 0; margin: 0 }
     .import-hub details { color: var(--dm); font-size: 12px; width: 100%; text-align: center }
@@ -325,7 +329,7 @@
 
     /* ── Log panel ───────────────────────────────────── */
     .logw {
-      height: clamp(90px, 17vh, 155px); border-top: 1px solid var(--bd);
+      height: var(--log-height); border-top: 1px solid var(--bd);
       display: flex; flex-direction: column;
       flex-shrink: 0; background: var(--lb); position: relative;
     }
@@ -584,7 +588,7 @@
 
       .drop { padding: 24px 20px; max-width: 100%; width: 95% }
 
-      .logw { height: 100px }
+      :root { --log-height: 100px }
 
       .fi { font-size: 12px; padding: 6px 10px }
       .dir-dots { opacity: .5 }
