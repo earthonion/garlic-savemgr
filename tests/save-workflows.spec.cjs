@@ -2,7 +2,11 @@ const { test, expect } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 
-const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.html'), 'utf8');
+const bundle = path.join(__dirname, '..', 'src', 'i18n');
+const scripts = fs.readdirSync(bundle).filter(name => name.endsWith('.js'))
+    .map(name => fs.readFileSync(path.join(bundle, name), 'utf8')).join('\n');
+const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.html'), 'utf8')
+  .replace('"__I18N_DICTIONARIES__";', () => scripts);
 
 function makeSfo(format, width, slot) {
   const entries = [
@@ -817,4 +821,61 @@ test('Import shows the destination and opens each GarlicSaves source on mobile',
   await expect(page.locator('#garlicRestore button')).toBeVisible();
   await page.getByText('Browse Save DB').click();
   await expect(page.locator('#dbConnect')).toBeVisible();
+});
+
+test('new GarlicSaves screens, device errors and import controls are localized', async ({page}) => {
+  await openApp(page, {
+    '/api/cloud/garlicsaves/dbcatalog': route => json(route, {entries: [], has_next: false}),
+    '/api/cloud/garlicsaves/list': route => json(route, {connected: false}),
+  });
+
+  for (const width of [390, 1141, 1221, 1361, 1440]) {
+    await page.setViewportSize({width, height: 850});
+    const results = await page.evaluate(() => {
+      const problems = [];
+      const params = value => (value?.match(/\{\w+\}/g) || []).sort().join();
+      const keys = Object.keys(GARLIC_I18N.es);
+      for (const locale of SUPPORTED_LANGS) {
+        if (locale === 'en') continue;
+        const dict = GARLIC_I18N[locale];
+        for (const key of keys) {
+          if (!dict?.[key] || params(dict[key]) !== params(GARLIC_I18N.es[key])) problems.push([locale, key]);
+        }
+        setLanguage(locale);
+        for (const key of ['auto_format', 'format_encrypted', 'format_decrypted', 'format_both']) {
+          if (!dict['settings.' + key]) problems.push([locale, key]);
+        }
+        switchTab('import');
+        if (!document.querySelector('.import-hub').textContent.includes(dict['import.restore_garlic']))
+          problems.push([locale, 'import']);
+        if (document.documentElement.dir !== (locale === 'ar' ? 'rtl' : 'ltr')) problems.push([locale, 'direction']);
+        if (document.querySelector('.import-hub').scrollWidth > innerWidth) problems.push([locale, 'width']);
+        switchTab('online');
+        if (document.querySelector('nav').scrollWidth > innerWidth) problems.push([locale, 'navigation']);
+        if ($('dbQuery').placeholder !== dict['db.query']) problems.push([locale, 'search']);
+        if (!garlicError('Storage upload failed (HTTP 503)').includes('503')) problems.push([locale, 'HTTP']);
+        if (!garlicError('GTA6 inner save file is missing: SARC0001').includes('SARC0001')) problems.push([locale, 'path']);
+        if (garlicError('Device revoked. Disconnect and reconnect GarlicSaves.') !== dict['garlic.revoked']) problems.push([locale, 'revoked']);
+      }
+      setLanguage('en');
+      return problems;
+    });
+    expect(results).toEqual([]);
+  }
+});
+
+test('system language picks the browser region and respects manual selection', async ({page}) => {
+  await openApp(page);
+  const results = await page.evaluate(() => {
+    const locales = ['es-MX', 'pt-PT', 'zh-Hant-HK', 'zh-Hans', 'ar-SA', 'ja-JP', 'xx-YY'];
+    const selected = locales.map(locale => {
+      Object.defineProperty(navigator, 'languages', {value: [locale], configurable: true});
+      return systemLanguage();
+    });
+    setLanguage('fr');
+    const saved = localStorage.getItem('garlic_lang');
+    setLanguage('system');
+    return {selected, saved, reset: localStorage.getItem('garlic_lang')};
+  });
+  expect(results).toEqual({selected: ['es', 'pt-BR', 'zh-TW', 'zh-CN', 'ar', 'ja', 'en'], saved: 'fr', reset: null});
 });

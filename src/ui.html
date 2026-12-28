@@ -122,6 +122,10 @@
       font-size: 14px; font-weight: 700; letter-spacing: .12em;
       color: var(--light); margin-right: 8px;
     }
+    .logo, .log, .editor, .sfo-value { direction: ltr }
+    [dir="rtl"] .user-dd { right: 0; left: auto }
+    [dir="rtl"] .online-game, [dir="rtl"] .import-detail, [dir="rtl"] .import-hub details p { text-align: right }
+    [dir="rtl"] .import-hub header strong, [dir="rtl"] #dbSlots label, [dir="rtl"] .backup-row strong { unicode-bidi: isolate }
     .logo img { width: 30px; height: 30px }
 
     .tab {
@@ -550,7 +554,12 @@
     }
     .drawer-toggle:hover { color: var(--tx) }
 
-    @media (max-width: 1140px) {
+    @media (min-width: 1221px) and (max-width: 1439px) {
+      nav { gap: 3px; padding-inline: 10px }
+      nav .tab, nav .shut { padding-inline: 5px }
+      nav .logo, nav .user-sel { margin-inline-end: 4px }
+    }
+    @media (max-width: 1220px) {
       .hamburger { display: block }
       nav .tab, nav .shut, nav .version { display: none }
     }
@@ -561,6 +570,7 @@
       .user-sel { min-width: 0; margin-left: auto; margin-right: 0 }
       .user-btn { max-width: 32vw }
       .user-dd { left: auto; right: 0 }
+      [dir="rtl"] .user-dd { left: 0; right: auto }
       nav .spacer { display: none }
       .ct.ctr { padding: 14px 10px }
       .ct > div:has(> #cloudSettings) { padding: 12px !important }
@@ -699,7 +709,21 @@ window.GARLIC_I18N = {};
 const DEFAULT_LANG = 'en';
 const LANGUAGE_OPTIONS = [
   { value: 'en', label: 'English' },
-  { value: 'zh-CN', label: '简体中文' }
+  { value: 'zh-CN', label: '简体中文' },
+  { value: 'zh-TW', label: '繁體中文' },
+  { value: 'es', label: 'Español' },
+  { value: 'pt-BR', label: 'Português (Brasil)' },
+  { value: 'fr', label: 'Français' },
+  { value: 'de', label: 'Deutsch' },
+  { value: 'it', label: 'Italiano' },
+  { value: 'ru', label: 'Русский' },
+  { value: 'ja', label: '日本語' },
+  { value: 'ko', label: '한국어' },
+  { value: 'ar', label: 'العربية' },
+  { value: 'tr', label: 'Türkçe' },
+  { value: 'pl', label: 'Polski' },
+  { value: 'id', label: 'Bahasa Indonesia' },
+  { value: 'hi', label: 'हिन्दी' }
 ];
 const SUPPORTED_LANGS = LANGUAGE_OPTIONS.map(option => option.value);
 const savedLanguage = localStorage.getItem('garlic_lang');
@@ -712,8 +736,12 @@ function systemLanguage() {
     ? navigator.languages : [navigator.language || DEFAULT_LANG];
   for (const browserLang of browserLangs) {
     const normalized = String(browserLang).toLowerCase();
-    if (normalized === 'zh' || normalized === 'zh-cn' || normalized.startsWith('zh-hans')) return 'zh-CN';
-    if (normalized === 'en' || normalized.startsWith('en-')) return 'en';
+    if (normalized === 'zh' || normalized.startsWith('zh-')) {
+      return /^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(normalized) ? 'zh-TW' : 'zh-CN';
+    }
+    const base = normalized.split('-')[0];
+    const match = LANGUAGE_OPTIONS.find(option => option.value.split('-')[0] === base);
+    if (match) return match.value;
   }
   return DEFAULT_LANG;
 }
@@ -735,6 +763,8 @@ function t(key, fallback, vars) {
 
 function applyLanguage() {
   document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  document.querySelector('.hamburger').setAttribute('aria-label', t('common.menu', 'Menu'));
   document.querySelectorAll('[data-i18n]').forEach(el => {
     if (!el.dataset.i18nEn) el.dataset.i18nEn = el.textContent;
     el.textContent = t(el.dataset.i18n, el.dataset.i18nEn);
@@ -1059,7 +1089,7 @@ let users = [];
 let curUid = '';
 
 function profileLabel(uid) {
-  if (!uid) return 'profile unknown';
+  if (!uid) return t('garlic.profile_unknown', 'profile unknown');
   const u = users.find(x => x.id === uid);
   return u ? u.name + ' (' + uid + ')' : uid;
 }
@@ -1416,14 +1446,14 @@ const garlicHeaders = {'X-Garlic-Local': '1'};
 let garlicConnectAttempt = 0;
 
 async function garlicCall(action, uid, id = '') {
-  if (!uid) throw new Error('Select a PS5 user first.');
+  if (!uid) throw new Error(t('garlic.select_user', 'Select a PS5 user first.'));
   const query = new URLSearchParams({uid, id});
   const r = await fetch('/api/cloud/garlicsaves/' + action + '?' + query, {
     method: 'POST', headers: garlicHeaders, cache: 'no-store'
   });
   if (action.endsWith('download') && r.ok && r.headers.get('content-type') === 'application/zip') return r.blob();
   const data = await r.json();
-  if (!r.ok || data.error) throw new Error(data.error || 'GarlicSaves request failed.');
+  if (!r.ok || data.error) throw new Error(garlicError(data.error) || t('garlic.failed', 'GarlicSaves request failed.'));
   return data;
 }
 
@@ -1433,17 +1463,18 @@ async function garlicConnection(action, savedb = false) {
   if (!status) return;
   const attempt = ++garlicConnectAttempt;
   const current = () => status.isConnected && curUid === uid && attempt === garlicConnectAttempt;
-  status.textContent = 'Checking GarlicSaves…';
+  status.textContent = t('garlic.checking', 'Checking GarlicSaves…');
   try {
     if (action === 'connect') {
       if (savedb) $('dbConnect').hidden = true;
       const {code} = await garlicCall(prefix + 'connect', uid);
       if (!current()) return;
-      status.textContent = 'Approve this PS5 in GarlicSaves using code ';
+      status.textContent = t('garlic.approve', 'Approve this PS5 in GarlicSaves using code') + ' ';
       const link = document.createElement('a');
       link.href = 'https://garlicsaves.com/device?code=' + encodeURIComponent(code);
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
+      link.dir = 'ltr';
       link.textContent = code;
       status.append(link);
       while (current()) {
@@ -1452,7 +1483,7 @@ async function garlicConnection(action, savedb = false) {
         if (!(await garlicCall(prefix + 'poll', uid)).pending) break;
       }
     } else if (action === 'disconnect') {
-      if (!await showConfirmModal('Disconnect GarlicSaves for ' + esc(profileLabel(uid)) + '?', 'Disconnect')) {
+      if (!await showConfirmModal(esc(t('garlic.disconnect_confirm', 'Disconnect GarlicSaves for {profile}?', {profile: profileLabel(uid)})), t('garlic.disconnect', 'Disconnect'))) {
         if (current()) savedb ? loadSaveDb() : await garlicConnection('list');
         return;
       }
@@ -1463,12 +1494,13 @@ async function garlicConnection(action, savedb = false) {
     if (savedb) return loadSaveDb();
     const data = await garlicCall('list', uid);
     if (!current()) return;
-    status.textContent = data.connected === false ? 'Connect this PS5 user to get started.'
-      : (data.write ? 'Connected' : 'Read-only') + ' · ' + fmtB(data.used) + ' of ' + fmtB(data.quota) + ' used.';
+    status.textContent = data.connected === false ? t('garlic.start', 'Connect this PS5 user to get started.')
+      : (data.write ? t('garlic.connected', 'Connected') : t('garlic.read_only', 'Read-only'))
+        + ' · ' + t('garlic.used', '{used} of {quota} used', {used: fmtB(data.used), quota: fmtB(data.quota)});
     $('garlicConnect').hidden = data.connected !== false;
     $('garlicDisconnect').hidden = data.connected === false;
     if (action === 'connect' && data.write) $('setEnabled').checked = true;
-    if (action === 'disconnect') status.textContent = 'Disconnected for this PS5 user.';
+    if (action === 'disconnect') status.textContent = t('garlic.disconnected', 'Disconnected for this PS5 user.');
   } catch (e) {
     if (current()) {
       status.textContent = e.message;
@@ -1478,9 +1510,9 @@ async function garlicConnection(action, savedb = false) {
 }
 
 async function garlicBrowse() {
-  if (bsy || bulkRunning || cloudBusy || mt) return log('Finish the current operation and unmount before restoring.', 'err');
+  if (bsy || bulkRunning || cloudBusy || mt) return log(t('import.busy_restore', 'Finish the current operation and unmount before restoring.'), 'err');
   const uid = curUid, panel = $('garlicRestore');
-  panel.textContent = 'Loading GarlicSaves backups…';
+  panel.textContent = t('import.loading_backups', 'Loading GarlicSaves backups…');
   try {
     const data = await garlicCall('list', uid);
     if (!panel.isConnected || curUid !== uid) return;
@@ -1508,7 +1540,7 @@ async function garlicBrowse() {
       const button = document.createElement('button');
       button.className = 'bbtn';
       button.disabled = row.size_bytes > 512 * 1024 * 1024;
-      button.textContent = button.disabled ? 'Over 512 MiB' : t('import.choose_slots', 'Choose slots');
+      button.textContent = button.disabled ? t('import.limit', 'Over 512 MiB') : t('import.choose_slots', 'Choose slots');
       button.onclick = () => garlicPreview(row, uid, panel);
       item.append(name, button);
       panel.append(item);
@@ -1522,9 +1554,9 @@ async function garlicSlots(blob, title) {
   const files = await extractOnlineZip(blob);
   if (files.some(f => /(^|\/)sce_sys\/param\.sfo$/i.test(f._path))) {
     const names = files.filter(f => /(^|\/)sce_sys\/param\.sfo$/i.test(f._path))
-      .map(f => f._path.split('/').slice(0, -2).join('/') || title || 'Decrypted save');
+      .map(f => f._path.split('/').slice(0, -2).join('/') || title || t('import.decrypted', 'Decrypted save'));
     const groups = groupOnlineSaves(files);
-    if (groups.reduce((n, g) => n + g.length, 0) !== files.length) throw new Error('Unexpected files outside the save folders.');
+    if (groups.reduce((n, g) => n + g.length, 0) !== files.length) throw new Error(t('import.outside', 'Unexpected files outside the save folders.'));
     return groups.map((group, i) => ({imgFile: {name: names[i]}, files: group, folderName: names[i]}));
   }
   const saves = await collectEncryptedSaves(files);
@@ -1533,14 +1565,14 @@ async function garlicSlots(blob, title) {
       (title && !s.imgFile._path.startsWith(title + '/')) ||
       (s.binFile && s.binFile.size < 96)) ||
       saves.reduce((n, s) => n + (s.binFile ? 2 : 1), 0) !== files.length) {
-    throw new Error('Invalid save images or mismatched PS4 keys.');
+    throw new Error(t('import.bad_images', 'Invalid save images or mismatched PS4 keys.'));
   }
   return saves;
 }
 
 async function garlicPreview(row, uid, panel) {
   if (bsy || bulkRunning || cloudBusy || mt || uid !== curUid) return;
-  panel.textContent = 'Downloading and checking the backup…';
+  panel.textContent = t('import.checking', 'Downloading and checking the backup…');
   try {
     const blob = await garlicCall('download', uid, row.id);
     const slots = await garlicSlots(blob, row.title_id);
@@ -1572,7 +1604,7 @@ async function garlicPreview(row, uid, panel) {
     restore.onclick = async () => {
       const chosen = slots.filter(slot => selected.has(slot));
       if (!chosen.length || !await showConfirmModal(
-        'Restore ' + chosen.length + ' selected save(s) to ' + esc(profileLabel(uid)) + '?', 'Restore')) return;
+        esc(t('import.confirm_restore', 'Restore selected saves ({count}) to {profile}?', {count: chosen.length, profile: profileLabel(uid)})), t('import.restore', 'Restore'))) return;
       if (curUid !== uid || !panel.isConnected || bsy || bulkRunning || cloudBusy || mt) return;
       onlineImporting = true;
       try {
@@ -1673,12 +1705,12 @@ async function renderSettings() {
       + '<div style="font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px;margin:18px 0 4px">' + t('settings.destinations', 'Backup Destinations') + '</div>'
       + '<div style="font-size:11px;color:var(--dm);margin-bottom:10px">' + t('settings.destinations_help', 'Manual and auto title backups write one encrypted/restorable ZIP to every enabled destination, so FTP and Google Drive can be used together. In Browser Assisted mode Drive uploads go through the browser queue; in Direct mode the PS5 uploads them itself.') + '</div>'
       + dest('garlicsaves', 'setTargetGarlicSaves', !!targets.garlicsaves?.enabled, 'GarlicSaves',
-          help('Direct HTTPS backups for ' + esc(profileLabel(curUid)) + '. Link each PS5 user separately. Use only on a trusted network.')
-          + help('Enable Cloud Backup and save your settings. Automatic backups use the format selected below.')
+          help(esc(t('garlic.help', 'Direct HTTPS backups for {profile}. Link each PS5 user separately. Use only on a trusted network.', {profile: profileLabel(curUid)})))
+          + help(t('garlic.format_help', 'Enable Cloud Backup and save your settings. Automatic backups use the format selected below.'))
           + '<div id="garlicStatus" role="status" style="margin-top:12px"></div>'
-          + btnRow('<button class="btn" id="garlicConnect" onclick="garlicConnection(\'connect\')">Connect GarlicSaves</button>'
-            + '<button class="btn" id="garlicDisconnect" onclick="garlicConnection(\'disconnect\')">Disconnect</button>'
-            + '<button class="btn" onclick="switchTab(\'import\');garlicBrowse()">Browse backups</button>'))
+          + btnRow('<button class="btn" id="garlicConnect" onclick="garlicConnection(\'connect\')">' + t('garlic.connect', 'Connect GarlicSaves') + '</button>'
+            + '<button class="btn" id="garlicDisconnect" onclick="garlicConnection(\'disconnect\')">' + t('garlic.disconnect', 'Disconnect') + '</button>'
+            + '<button class="btn" onclick="switchTab(\'import\');garlicBrowse()">' + t('garlic.browse', 'Browse backups') + '</button>'))
       + dest('ftp', 'setTargetFtp', ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp'), 'FTP', ftpBody)
       + dest('drive', 'setTargetDrive', driveTarget.enabled || (!targets.google_drive && cfg.provider === 'google_drive'), t('settings.drive_target', 'Google Drive'), driveBody)
       + dest('usb', 'setTargetUsb', usbTarget.enabled, t('settings.usb_folder', 'USB folder'),
@@ -2317,7 +2349,7 @@ async function fetchSaveResult(url, withMetadata = false) {
   if (!r.ok) throw new Error(t('transfer.download_http', 'Download failed: HTTP {status}', {status: r.status}));
   if ((r.headers.get('Content-Type') || '').includes('application/json')) {
     const d = await r.json();
-    throw new Error(d.error || t('transfer.download_failed', 'Download failed'));
+    throw new Error(garlicError(d.error) || t('transfer.download_failed', 'Download failed'));
   }
   const blob = await r.blob();
   checkSaveTransfer();
@@ -2628,7 +2660,7 @@ async function decDropOne(save, batch) {
     throw new Error(d.error || t('status.operation_failed', 'Failed'));
   }
   const d = JSON.parse(xhr.responseText);
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw new Error(garlicError(d.error));
   log(batch ? t('decrypt.mounted_batch', 'Mounted — collecting decrypted files') : t('status.decrypt_mounted', 'Mounted — click Download to save decrypted files'), 'ok');
   const name = imgFile.name + '_dec.zip';
   if (batch) {
@@ -2947,7 +2979,7 @@ async function encZipDropOne(save, aidv) {
     showProgress(Math.round(loaded * 100 / total), loaded, total);
   });
   const d = JSON.parse(xhr.responseText);
-  if (xhr.status !== 200 || !d.ok) throw new Error(d.error || t('encrypt.zip_failed', 'ZIP encryption failed'));
+  if (xhr.status !== 200 || !d.ok) throw new Error(garlicError(d.error) || t('encrypt.zip_failed', 'ZIP encryption failed'));
   const name = d.encrypted_name || file.name.replace(/\.zip$/i, '') + '_enc';
   const downloaded = await downloadSaveResult('/api/encrypt_download?name=' + encodeURIComponent(name), name + '.zip');
   log(downloaded.warning ? t('status.encrypted_download_warning', 'Encrypted save downloaded with a metadata compatibility warning') : t('status.encrypted_download_started', 'Encrypted save download started'),
@@ -3044,7 +3076,7 @@ async function resignDropOne(save, batch, aidv, uidv) {
     showProgress(pct, loaded, total);
   });
   const d = JSON.parse(xhr.responseText);
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw new Error(garlicError(d.error));
   log(t('resign.download_started', 'Resigned {size}, starting download...', {size: fmtB(d.size)}), 'ok');
   const name = imgFile.name + '_resigned';
   await downloadSaveResult('/api/resign_download?name=' + encodeURIComponent(name) + (isPS4 ? '&ps4=1' : ''), isPS4 ? (name + '.zip') : name);
@@ -3118,7 +3150,7 @@ function onlineSources() {
   return '<div class="online-sources">'
     + ['savedb', 'apollo'].map(source => '<button class="tab' + (source === onlineSource ? ' active' : '')
       + '" aria-pressed="' + (source === onlineSource) + '" onclick="selectOnlineSource(\'' + source + '\')">'
-      + (source === 'savedb' ? 'GarlicSaves Save DB' : 'Apollo · PS4') + '</button>').join('') + '</div>';
+      + (source === 'savedb' ? t('db.source', 'GarlicSaves Save DB') : 'Apollo · PS4') + '</button>').join('') + '</div>';
 }
 
 function selectOnlineSource(source) {
@@ -3129,16 +3161,16 @@ function selectOnlineSource(source) {
 
 function renderSaveDb() {
   $('ct').innerHTML = '<div class="online-page">' + onlineSources()
-    + '<div class="online-heading"><div><h2>Save DB</h2>'
-    + '<p>Community saves for PS4 and PS5. Quality varies. Back up your own save before importing.</p>'
-    + '<p>Destination: ' + esc(profileLabel(curUid)) + '</p></div>'
-    + '<button id="dbDisconnect" class="tab" hidden>Disconnect</button></div>'
+    + '<div class="online-heading"><div><h2>' + t('db.name', 'Save DB') + '</h2>'
+    + '<p>' + t('db.notice', 'Community saves for PS4 and PS5. Quality varies. Back up your own save before importing.') + '</p>'
+    + '<p>' + t('import.destination', 'Destination') + ' ' + esc(profileLabel(curUid)) + '</p></div>'
+    + '<button id="dbDisconnect" class="tab" hidden>' + t('garlic.disconnect', 'Disconnect') + '</button></div>'
     + '<form id="dbSearch" hidden><input class="online-search" id="dbQuery" type="search" maxlength="100"'
-    + ' placeholder="Game, title ID or description" aria-label="Search Save DB" value="' + esc(savedbQuery) + '">'
-    + '<select id="dbPlatform" aria-label="Platform"><option value="">All platforms</option>'
-    + '<option>PS5</option><option>PS4</option></select><button class="btn">Search</button></form>'
+    + ' placeholder="' + esc(t('db.query', 'Game, title ID or description')) + '" aria-label="' + esc(t('db.search_label', 'Search Save DB')) + '" value="' + esc(savedbQuery) + '">'
+    + '<select id="dbPlatform" aria-label="' + esc(t('db.platform', 'Platform')) + '"><option value="">' + t('db.all', 'All platforms') + '</option>'
+    + '<option>PS5</option><option>PS4</option></select><button class="btn">' + t('db.search', 'Search') + '</button></form>'
     + '<div id="dbStatus" role="status" aria-live="polite"></div>'
-    + '<button id="dbConnect" class="btn" hidden>Connect to Save DB</button>'
+    + '<button id="dbConnect" class="btn" hidden>' + t('db.connect', 'Connect to Save DB') + '</button>'
     + '<div id="online-list"></div><div id="dbPages" class="online-sources"></div></div>';
   $('dbPlatform').value = savedbPlatform;
   $('dbSearch').onsubmit = e => {
@@ -3160,7 +3192,7 @@ async function loadSaveDb() {
   const current = () => status.isConnected && uid === curUid && status.dataset.query === query;
   $('online-list').replaceChildren();
   $('dbPages').replaceChildren();
-  status.textContent = 'Loading Save DB…';
+  status.textContent = t('db.loading', 'Loading Save DB…');
   try {
     const data = await garlicCall('dbcatalog', uid, query);
     if (!current()) return;
@@ -3169,11 +3201,11 @@ async function loadSaveDb() {
     $('dbDisconnect').hidden = !linked;
     $('dbSearch').hidden = !linked;
     if (!linked) {
-      status.textContent = 'Sign in to GarlicSaves to browse and import community saves.';
+      status.textContent = t('db.signin', 'Sign in to GarlicSaves to browse and import community saves.');
       return;
     }
-    if (!Array.isArray(data.entries)) throw new Error('Invalid Save DB response.');
-    status.textContent = data.entries.length ? '' : 'No saves found.';
+    if (!Array.isArray(data.entries)) throw new Error(t('db.invalid', 'Invalid Save DB response.'));
+    status.textContent = data.entries.length ? '' : t('db.empty', 'No saves found.');
     for (const item of data.entries) {
       if (!Number.isSafeInteger(item.id) || item.id < 1 || !/^(CUSA|PPSA)\d{5}$/.test(item.title_id)) continue;
       const row = document.createElement('article');
@@ -3181,21 +3213,21 @@ async function loadSaveDb() {
       row.innerHTML = '<header class="online-card-header"><div class="online-game"><strong>'
         + esc(item.title || item.title_id) + '</strong><span class="online-badge">'
         + (item.title_id.startsWith('PPSA') ? 'PS5' : 'PS4') + '</span> ' + item.title_id
-        + '</div><span class="online-save-count">' + Number(item.score || 0) + ' points</span></header>'
+        + '</div><span class="online-save-count">' + t('db.score', '{score} points', {score: Number(item.score || 0)}) + '</span></header>'
         + '<div class="online-save"><div class="online-descriptions"><p>' + esc(item.description || '') + '</p></div>'
-        + '<div class="online-actions"><button class="btn">Import</button></div></div>';
+        + '<div class="online-actions"><button class="btn">' + t('nav.import', 'Import') + '</button></div></div>';
       row.querySelector('button').onclick = () => previewSaveDb(item, uid);
       $('online-list').append(row);
     }
     if (data.has_next || savedbPage > 1) {
-      for (const [label, delta, disabled] of [['Previous', -1, savedbPage === 1], ['Next', 1, !data.has_next]]) {
+      for (const [label, delta, disabled] of [[t('db.previous', 'Previous'), -1, savedbPage === 1], [t('db.next', 'Next'), 1, !data.has_next]]) {
         const button = document.createElement('button');
         button.className = 'tab';
         button.disabled = disabled;
         button.textContent = label;
         button.onclick = () => { savedbPage += delta; loadSaveDb(); };
         $('dbPages').append(button);
-        if (delta === -1) $('dbPages').append('Page ' + savedbPage);
+        if (delta === -1) $('dbPages').append(t('db.page', 'Page {page}', {page: savedbPage}));
       }
     }
   } catch (e) {
@@ -3210,7 +3242,7 @@ async function savedbSlots(blob, title) {
   const files = await extractOnlineZip(blob);
   const groups = groupOnlineSaves(files);
   if (groups.reduce((count, group) => count + group.length, 0) !== files.length)
-    throw new Error('Unexpected files outside save folders.');
+    throw new Error(t('import.outside', 'Unexpected files outside the save folders.'));
   const slots = new Set();
   for (const group of groups) {
     const sfo = group.find(file => /\/sce_sys\/param\.sfo$/i.test(file._path));
@@ -3218,7 +3250,7 @@ async function savedbSlots(blob, title) {
     const slot = metadata.SAVEDATA_DIRECTORY;
     if (metadata.TITLE_ID !== title || typeof slot !== 'string' || !/^[\w.-]{1,64}$/.test(slot)
         || slot === '.' || slot === '..' || slots.has(slot.toLowerCase()))
-      throw new Error('This archive contains an invalid title or duplicate save slot.');
+      throw new Error(t('db.bad_slots', 'This archive contains an invalid title or duplicate save slot.'));
     slots.add(slot.toLowerCase());
     const platform = await detectEncryptPlatform(group);
     await preparePfsFiles(group, platform.titleId, platform.isPS4, platform);
@@ -3229,11 +3261,11 @@ async function savedbSlots(blob, title) {
 
 async function previewSaveDb(item, uid) {
   if (bsy || bulkRunning || cloudBusy || onlineImporting || uid !== curUid) return;
-  if (mt) return log('Unmount the current save before importing.', 'err');
+  if (mt) return log(t('db.unmount', 'Unmount the current save before importing.'), 'err');
   onlineImporting = true;
   bsy = true;
   try {
-    renderImportStage('Downloading save', '', 'loading');
+    renderImportStage(t('online.downloading_save', 'Downloading save'), '', 'loading');
     const blob = await garlicCall('dbdownload', uid, item.id + ':' + item.title_id);
     const groups = await savedbSlots(blob, item.title_id);
     const c = $('ct');
@@ -3241,8 +3273,8 @@ async function previewSaveDb(item, uid) {
     c.innerHTML = '<div class="drop"><h2>' + esc(item.title || item.title_id) + '</h2>'
       + '<div class="import-detail">' + item.title_id + ' · ' + esc(profileLabel(uid)) + '</div>'
       + '<div id="dbSlots"></div><div class="import-result-actions">'
-      + '<button id="dbInstall" class="btn" disabled>Import selected</button>'
-      + '<button class="tab" id="dbCancel">Cancel</button></div></div>';
+      + '<button id="dbInstall" class="btn" disabled>' + t('db.install', 'Import selected') + '</button>'
+      + '<button class="tab" id="dbCancel">' + t('common.cancel', 'Cancel') + '</button></div></div>';
     const selected = new Set();
     for (const group of groups) {
       const label = document.createElement('label');
@@ -3270,14 +3302,14 @@ async function previewSaveDb(item, uid) {
         throw e;
       }
       if (!result) {
-        renderImportStage('Import cancelled', 'The selected slot was skipped.', 'cancelled', onlineImportBackButton());
+        renderImportStage(t('import.cancelled', 'Import cancelled'), t('db.skipped', 'The selected slot was skipped.'), 'cancelled', onlineImportBackButton());
         break;
       }
     }
     await load();
   } catch (e) {
-    log('Save DB: ' + e.message, 'err');
-    renderImportStage('Import failed', esc(e.message), 'error', onlineImportBackButton());
+    log(t('online.error', 'Online save: {error}', {error: e.message}), 'err');
+    renderImportStage(t('online.import_failed', 'Import failed'), esc(e.message), 'error', onlineImportBackButton());
   } finally {
     onlineImporting = false;
     bsy = false;
@@ -3605,9 +3637,9 @@ async function importDropOne(files, folderName, isPS4 = false, expected = null) 
   /* Check if save already exists */
   const r = await fetch('/api/import_check?uid=' + encodeURIComponent(curUid));
   const d = await r.json();
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw new Error(garlicError(d.error));
   if (expected && (d.title_id !== expected.title || d.dir_name !== expected.slot))
-    throw new Error('The mounted save does not match the selected title and slot.');
+    throw new Error(t('import.wrong_slot', 'The mounted save does not match the selected title and slot.'));
   if (d.exists) {
     const ok = await showConfirmModal(t('confirm.overwrite_save', 'This will overwrite an existing save. Are you sure?'));
     if (!ok) {
@@ -3729,7 +3761,7 @@ async function importEncryptedOne(save) {
     showProgress(Math.round(loaded * 100 / total), loaded, total);
   });
   const d = JSON.parse(xhr.responseText);
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw new Error(garlicError(d.error));
 
   if (d.sfo_zeroed) {
     log(t('import.encrypted_zeroed_sfo', 'Encrypted save has zeroed param.sfo'), 'err');
@@ -3849,12 +3881,12 @@ async function doImportFinish() {
       log(t('import.sfo_regenerated', 'param.sfo regenerated'), 'ok');
       r = await fetch('/api/import_finish?uid=' + encodeURIComponent(curUid));
       d = await r.json();
-      if (d.error) throw new Error(d.error);
+      if (d.error) throw new Error(garlicError(d.error));
     } else if (choice && choice.type === 'anyway') {
       log(t('import.with_zeroed_sfo', 'Importing with zeroed param.sfo...'));
       r = await fetch('/api/import_finish?uid=' + encodeURIComponent(curUid) + '&force=1');
       d = await r.json();
-      if (d.error) throw new Error(d.error);
+      if (d.error) throw new Error(garlicError(d.error));
     } else {
       log(t('import.cancelled', 'Import cancelled'));
       await unmountUploadedSave();
@@ -3862,7 +3894,7 @@ async function doImportFinish() {
       return false;
     }
   }
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw new Error(garlicError(d.error));
   const save = d.title_id + '/' + d.dir_name;
   log(d.exists ? t('import.complete_updated', 'Import complete: {save} (updated)', {save})
     : t('import.complete_new', 'Import complete: {save} (new)', {save}), 'ok');
@@ -3880,7 +3912,7 @@ async function mountBrw(i) {
     log(t('saves.mounting', 'Mounting {save}...', {save: s.title_id + '/' + s.save_name}));
     let r = await fetch('/api/mount?idx=' + i);
     let d = await r.json();
-    if (d.error) { log(t('saves.mount_failed', 'Mount failed: {error}', {error: d.error}), 'err'); bsy = false; renderCt(); return }
+    if (d.error) { log(t('saves.mount_failed', 'Mount failed: {error}', {error: garlicError(d.error)}), 'err'); bsy = false; renderCt(); return }
     mt = true;
     cf = d.files || [];
     aid = d.account_id || '';
@@ -4237,7 +4269,7 @@ async function importSingleUsb(idx) {
     log(t('import.to_system', 'Importing {save} to system...', {save: s.title_id + '/' + s.save_name}));
     let r = await fetch('/api/import_usb_save?idx=' + idx + '&uid=' + encodeURIComponent(curUid));
     let d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');
     if (d.warning) log(t('status.warning', 'Warning: {warning}', {warning: d.warning}), 'warn');
     await load();
@@ -4268,7 +4300,7 @@ async function importAllUsb(titleId, sourceUid) {
       log(t('import.importing_save', 'Importing {save}...', {save: x.s.save_name}));
       const r = await fetch('/api/import_usb_save?idx=' + x.i + '&uid=' + encodeURIComponent(curUid));
       const d = await r.json();
-      if (d.error) throw new Error(d.error);
+      if (d.error) throw new Error(garlicError(d.error));
       imported++;
       log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');
       if (d.warning) log(t('status.warning', 'Warning: {warning}', {warning: d.warning}), 'warn');
@@ -4295,7 +4327,7 @@ async function deleteCurrentSave() {
     log(t('saves.deleting', 'Deleting {save}...', {save: s.title_id + '/' + s.save_name}));
     const r = await fetch('/api/delete_save?idx=' + si);
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('file.deleted', 'Deleted {name}', {name: s.save_name}), 'ok');
     si = -1; mt = null; cf = [];
     await load();
@@ -4375,7 +4407,7 @@ async function ctxDelete(name) {
   try {
     const r = await fetch('/api/delete_file?name=' + encodeURIComponent(name));
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('file.deleted', 'Deleted {name}', {name}), 'ok');
     /* Refresh file list */
     const r2 = await fetch('/api/files');
@@ -4420,7 +4452,7 @@ async function openEditor(name, size) {
   try {
     const r = await fetch('/api/editor/open?name=' + encodeURIComponent(name));
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     edTotal = d.size;
     edOpen = true;
     renderEditorShell();
@@ -4955,7 +4987,7 @@ async function saveEditor() {
     log(t('editor.saving', 'Saving {name}...', {name: edName}));
     const r = await fetch('/api/editor/save');
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('editor.saved', 'Saved {name} ({size})', {name: edName, size: fmtB(d.written)}), 'ok');
     if (edMode === 'text') {
       const ta = $('textedit');
@@ -5078,6 +5110,45 @@ async function dlBin() {
 }
 
 /* Translate the status messages sent by the PS5 without changing the API fields. */
+function garlicError(message) {
+  if (!message || lang === 'en') return message;
+  const fixed = {
+    'Use the PS5 web interface.': 'cloud.protected',
+    'Device revoked. Disconnect and reconnect GarlicSaves.': 'garlic.revoked',
+    'Save unavailable or account is not eligible.': 'garlic.unavailable',
+    'Authorization denied or access is read-only.': 'garlic.denied',
+    'Code expired. Connect again.': 'garlic.expired',
+    'Too many attempts. Try again later.': 'garlic.retry',
+    'Backup incomplete or storage allowance exceeded.': 'garlic.limit',
+    'Disconnect this console user first.': 'garlic.disconnect_first',
+    'Invalid device authorization response': 'garlic.bad_response',
+    'Invalid GarlicSaves response.': 'garlic.bad_response',
+    'Invalid backup request': 'garlic.bad_response',
+    'Start a new connection first.': 'garlic.start_first',
+    'Could not save console authorization.': 'garlic.save_failed',
+    'Another connection is in progress.': 'garlic.busy',
+    'Link this PS5 user to GarlicSaves first.': 'garlic.link_first',
+    'Backup missing or exceeds 25 GB.': 'garlic.missing',
+    'Connect GarlicSaves for this PS5 user in Settings.': 'garlic.settings',
+    'Invalid backup name or title ID': 'garlic.name',
+    'Download unavailable or too large for browser import': 'garlic.download_error',
+    'Cannot prepare GTA6 decrypted export': 'gta.export',
+    'Cannot prepare GTA6 decrypted title export': 'gta.export',
+    'Cannot remove GTA6 chives.dat after packing': 'gta.cleanup',
+    'Cannot match chives.dat to a supported save title': 'gta.title',
+    'Out of memory while rebuilding GTA6 second layer': 'gta.memory'
+  };
+  if (Object.hasOwn(fixed, message)) return t(fixed[message], message);
+  if (message.startsWith('GTA6 chives.dat ') || message === 'GTA6 metadata path is too long')
+    return t('gta.metadata', message);
+  const file = /^GTA6 (inner save file is missing|protected file is invalid|second-layer (?:rebuild|write) failed): (.+)$/.exec(message);
+  if (file) return t(file[1] === 'inner save file is missing' ? 'gta.missing' : 'gta.pack', message, {file: file[2]});
+  const http = /^(GarlicSaves request|Storage upload) failed \(HTTP (\d+)\)$/.exec(message);
+  if (http) return t(http[1] === 'Storage upload' ? 'garlic.storage_http' : 'garlic.http', message, {status: http[2]});
+  return message.replace(/(^|; )GarlicSaves: ([^;]+)/g,
+    (_, separator, error) => separator + 'GarlicSaves: ' + garlicError(error));
+}
+
 function cloudConfigError(message) {
   switch (message) {
     case 'Cannot read /data/garlic/cloud.json': return t('cloud.config_unreadable', message);
@@ -5086,24 +5157,27 @@ function cloudConfigError(message) {
     case 'Invalid FTP port': return t('cloud.ftp_port_invalid', message);
     case 'Cloud backup is disabled': return t('cloud.disabled', message);
     case 'FTP backup target is not enabled': return t('cloud.ftp_target_disabled', message);
-    default: return message;
+    default: return garlicError(message);
   }
 }
 
 function cloudBackupActivity(message) {
   if (!message) return t('cloud.uploading', 'uploading');
   if (message === 'Packaging backup ZIP') return t('cloud.packaging_zip', message);
+  const garlic = /^Uploading to GarlicSaves(.*)$/.exec(message);
+  if (garlic) return t('cloud.uploading_garlic', 'Uploading to GarlicSaves') + garlic[1];
   const upload = message.match(/^Uploading (title )?(.+)$/);
   if (upload) return upload[1]
     ? t('cloud.uploading_game', 'Uploading title {title}', {title: upload[2]})
     : t('status.uploading_file', 'Uploading {name}', {name: upload[2]});
-  const step = message.match(/^(Local backup|USB backup|FTP backup|Drive queue) (done|failed) \((\d+)\/(\d+)\)$/);
+  const step = message.match(/^(Local backup|USB backup|FTP backup|Drive queue|GarlicSaves backup) (done|failed) \((\d+)\/(\d+)\)$/);
   if (!step) return message;
   const targets = {
     'Local backup': t('cloud.target_local', 'Local backup'),
     'USB backup': t('cloud.target_usb', 'USB backup'),
     'FTP backup': t('cloud.target_ftp', 'FTP backup'),
-    'Drive queue': t('cloud.target_drive', 'Drive queue')
+    'Drive queue': t('cloud.target_drive', 'Drive queue'),
+    'GarlicSaves backup': t('cloud.target_garlic', 'GarlicSaves backup')
   };
   const vars = {target: targets[step[1]], count: step[3], total: step[4]};
   return step[2] === 'done' ? t('cloud.target_done', '{target} done ({count}/{total})', vars)
@@ -5217,7 +5291,7 @@ async function uploadBlobToDrive(blob, filename, cfg) {
 async function loadCloudConfigForAction() {
   const r = await fetch('/api/settings/cloud');
   const d = await r.json();
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw new Error(garlicError(d.error));
   const cfg = d.config || { provider: 'ftp' };
   try {
     const sr = await fetch('/api/settings/cloud/oauth');
@@ -5307,7 +5381,7 @@ async function loadDriveQueueStatus() {
   try {
     const r = await fetch('/api/cloud/queue');
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     const count = (d.queue || []).length;
     if (count) log(t('drive.pending_count', 'Pending Google Drive backup queue: {count}', {count}));
     return d.queue || [];
@@ -5373,7 +5447,7 @@ async function cloudBackupSave(idx) {
     log(t('cloud.start', 'Starting cloud backup for {save}...', {save: s.title_id + '/' + s.save_name}));
     const r = await fetch('/api/cloud/upload?idx=' + idx + '&mode=enc', {method: 'POST', headers: garlicHeaders});
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('cloud.background', 'Cloud backup running in background...'));
     startCloudPoll();
   } catch (e) {
@@ -5397,13 +5471,13 @@ async function cloudBackupTitle(titleId) {
     const cfg = await loadCloudConfigForAction();
     const handled = await googleDriveBackup('/api/cloud/package_title?id=' + encodeURIComponent(titleId) + '&uid=' + encodeURIComponent(curUid),
       titleId + '_' + curUid + '_enc.zip',
-      'all saves in ' + titleId);
+      t('cloud.all_saves', 'all saves in {title}', {title: titleId}));
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
-    log('Starting cloud backup for all saves in ' + titleId + '...');
+    log(t('cloud.start_all', 'Starting cloud backup for all saves in {title}...', {title: titleId}));
     const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid), {method: 'POST', headers: garlicHeaders});
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('cloud.background', 'Cloud backup running in background...'));
     startCloudPoll();
   } catch (e) {
@@ -5445,7 +5519,7 @@ async function dumpUsbTo(usbNum) {
     log(t('export.usb_dump_single', 'Mounting & dumping decrypted {save} to USB {usb}...', {save: s.title_id + '/' + s.save_name, usb: usbNum}));
     const r = await fetch('/api/dump_usb?idx=' + si + '&usb=' + usbNum);
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('export.usb_dumped_single', 'Dumped decrypted save to {path}', {path: d.path}), 'ok');
     mt = null; cf = []; renderTB(); renderF();
   } catch (e) {
@@ -5469,7 +5543,7 @@ async function importUsb() {
     log(t('import.to_system', 'Importing {save} to system...', {save: s.title_id + '/' + s.save_name}));
     const r = await fetch('/api/import_usb_save?idx=' + si + '&uid=' + encodeURIComponent(curUid));
     const d = await r.json();
-    if (d.error) throw new Error(d.error);
+    if (d.error) throw new Error(garlicError(d.error));
     log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');
     if (d.warning) log(t('status.warning', 'Warning: {warning}', {warning: d.warning}), 'warn');
     await load();
@@ -5549,12 +5623,12 @@ async function bulkCloudBackupTitle(titleId) {
   await unmountIfNeeded();
   const handled = await googleDriveBackup('/api/cloud/package_title?id=' + encodeURIComponent(titleId) + '&uid=' + encodeURIComponent(curUid),
     titleId + '_' + curUid + '_enc.zip',
-    'all saves in ' + titleId);
+    t('cloud.all_saves', 'all saves in {title}', {title: titleId}));
   if (handled && !hasPs5BackupTargets(await loadCloudConfigForAction())) return;
   cloudBusy = true;
   const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid), {method: 'POST', headers: garlicHeaders});
   const d = await r.json();
-  if (d.error) throw new Error(d.error);
+  if (d.error) throw new Error(garlicError(d.error));
   log(t('cloud.uploading_title', 'Cloud backup uploading all saves in {title}...', {title: titleId}));
   await waitCloudUploadDone();
   cloudBusy = false;

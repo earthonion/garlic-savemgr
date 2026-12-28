@@ -8,6 +8,8 @@ PS5 save decrypt/encrypt/browse with embedded web UI.
 2. Open `http://<ps5-ip>:8082` in your browser on your PC
 3. Drag and drop files into the browse tab to add/replace files
 
+The interface follows your browser's language preferences. Choose a language under **Settings → Interface Language** to override the default for this browser. The GarlicSaves backup, restore and Save DB screens support English, Simplified and Traditional Chinese, Spanish, Brazilian Portuguese, French, German, Italian, Russian, Japanese, Korean, Arabic, Turkish, Polish, Indonesian and Hindi. Some older screens fall back to English.
+
 ## Local UI tests
 
 The Playwright suite mocks the native API and checks ZIP encryption, SFO geometry recovery, and import success/error reporting. Run it locally with Node.js 18 or newer:
