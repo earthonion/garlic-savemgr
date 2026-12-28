@@ -1,5 +1,6 @@
 #include "second_layer.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -573,7 +574,7 @@ static int metadata_path_safe(const char *path) {
     return 1;
 }
 
-static int handles_title(const char *title_id) {
+int second_layer_handles_title(const char *title_id) {
     return !strcmp(title_id, "PPSA01547") || !strcmp(title_id, "PPSA29660") ||
            !strcmp(title_id, "PPSA38500");
 }
@@ -585,7 +586,7 @@ static int fail(char *err, size_t err_sz, const char *message) {
 
 int second_layer_pack_mount(const char *root, const char *title_id,
                             char *err, size_t err_sz) {
-    if (!handles_title(title_id)) return 0;
+    if (!second_layer_handles_title(title_id)) return 0;
     char metadata_path[MAX_PATH_LEN];
     if (snprintf(metadata_path, sizeof(metadata_path), "%s/chives.dat", root) >= (int)sizeof(metadata_path))
         return fail(err, err_sz, "GTA6 metadata path is too long");
@@ -599,9 +600,9 @@ int second_layer_pack_mount(const char *root, const char *title_id,
         return fail(err, err_sz, "GTA6 chives.dat has invalid inner metadata");
     }
     uint32_t count = read32(metadata.data + 8);
-    if (count > 4096) {
+    if (!count || count > 4096) {
         buffer_free(&metadata);
-        return fail(err, err_sz, "GTA6 chives.dat has too many entries");
+        return fail(err, err_sz, "GTA6 chives.dat has an invalid entry count");
     }
     size_t offset = 12;
     int packed = 0;
@@ -640,6 +641,23 @@ int second_layer_pack_mount(const char *root, const char *title_id,
             buffer_free(&plaintext);
             goto fail;
         }
+        /* Older imports may already contain protected files and a stale sidecar.
+         * Validate these before consuming the sidecar, without packing twice. */
+        if (plaintext.size >= HEADER_SIZE && !memcmp(plaintext.data, "ASAV", 4) &&
+            (read32(plaintext.data + 0x10) & INNER_ENCRYPTED)) {
+            decoded_t existing;
+            if (decode_inner(plaintext.data, plaintext.size, &existing) < 0) {
+                snprintf(err, err_sz, "GTA6 protected file is invalid: %s", path);
+                free(path);
+                buffer_free(&plaintext);
+                goto fail;
+            }
+            buffer_free(&existing.plaintext);
+            buffer_free(&plaintext);
+            free(path);
+            packed++;
+            continue;
+        }
         int changed = 0;
         if (rebuild_inner(original, (size_t)original_size, plaintext.data, plaintext.size,
                           &output, &changed) < 0) {
@@ -666,6 +684,10 @@ int second_layer_pack_mount(const char *root, const char *title_id,
         buffer_free(&output);
     }
     if (offset != metadata.size) goto invalid_metadata;
+    if (unlink(metadata_path) < 0) {
+        fail(err, err_sz, "Cannot remove GTA6 chives.dat after packing");
+        goto fail;
+    }
     buffer_free(&metadata);
     return packed;
 
@@ -677,4 +699,92 @@ memory_fail:
 fail:
     buffer_free(&metadata);
     return -1;
+}
+
+/* Work only on a disposable export tree. The mounted image is never decoded
+ * in place. Keep the originals together with their paths for the next import. */
+static int export_file(const char *path, const char *relative, buffer_t *metadata, uint32_t *count) {
+    uint8_t header[20];
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, header, sizeof(header));
+    close(fd);
+    if (n < 0) return -1;
+    if (n != sizeof(header) || memcmp(header, "ASAV", 4) || !(read32(header + 16) & INNER_ENCRYPTED))
+        return 0;
+    if (*count >= 4096 || !metadata_path_safe(relative)) return -1;
+    buffer_t original = {0};
+    decoded_t decoded = {0};
+    int result = -1;
+    if (read_file(path, &original) < 0 ||
+        decode_inner(original.data, original.size, &decoded) < 0) goto done;
+    size_t path_size = strlen(relative);
+    if (metadata->size + 12 + path_size + original.size > MAX_INNER_SIZE + 16 * 1024 * 1024)
+        goto done;
+    uint8_t length[4], size[8] = {0};
+    write32(length, (uint32_t)path_size);
+    write32(size, (uint32_t)original.size);
+    if (buffer_append(metadata, length, sizeof(length)) < 0 ||
+        buffer_append(metadata, relative, path_size) < 0 ||
+        buffer_append(metadata, size, sizeof(size)) < 0 ||
+        buffer_append(metadata, original.data, original.size) < 0 ||
+        write_file(path, decoded.plaintext.data, decoded.plaintext.size) < 0)
+        goto done;
+    (*count)++;
+    result = 0;
+done:
+    buffer_free(&decoded.plaintext);
+    buffer_free(&original);
+    return result;
+}
+
+static int export_tree(const char *root, const char *prefix, buffer_t *metadata, uint32_t *count) {
+    char path[MAX_PATH_LEN];
+    if (snprintf(path, sizeof(path), "%s/%s", root, prefix) >= (int)sizeof(path)) return -1;
+    DIR *dir = opendir(path);
+    if (!dir) return -1;
+    int result = 0;
+    struct dirent *entry;
+    while ((entry = readdir(dir))) {
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+        char relative[MAX_PATH_LEN];
+        struct stat st;
+        if (snprintf(relative, sizeof(relative), "%s%s%s", prefix, prefix[0] ? "/" : "", entry->d_name)
+                >= (int)sizeof(relative) ||
+            snprintf(path, sizeof(path), "%s/%s", root, relative) >= (int)sizeof(path) ||
+            lstat(path, &st) < 0) {
+            result = -1;
+            break;
+        }
+        if (S_ISDIR(st.st_mode)) result = export_tree(root, relative, metadata, count);
+        else if (S_ISREG(st.st_mode)) result = export_file(path, relative, metadata, count);
+        else result = -1;
+        if (result < 0) break;
+    }
+    closedir(dir);
+    return result;
+}
+
+int second_layer_unpack_export(const char *root, const char *title_id, char *err, size_t err_sz) {
+    if (!second_layer_handles_title(title_id)) return 0;
+    /* A copy of a legacy save may have a stale sidecar or plaintext files. */
+    if (second_layer_pack_mount(root, title_id, err, err_sz) < 0) return -1;
+    buffer_t metadata = {0};
+    uint32_t count = 0;
+    char path[MAX_PATH_LEN];
+    int result = -1;
+    if (buffer_append(&metadata, "SLAYER1\0\0\0\0\0", 12) < 0 ||
+        export_tree(root, "", &metadata, &count) < 0) goto done;
+    if (count) {
+        if (snprintf(path, sizeof(path), "%s/chives.dat", root) >= (int)sizeof(path)) goto done;
+        write32(metadata.data + 8, count);
+        int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0600);
+        if (fd < 0) goto done;
+        if (close(fd) < 0 || write_file(path, metadata.data, metadata.size) < 0) goto done;
+    }
+    result = (int)count;
+done:
+    buffer_free(&metadata);
+    if (result < 0) return fail(err, err_sz, "Cannot prepare GTA6 decrypted export");
+    return result;
 }

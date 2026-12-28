@@ -141,10 +141,12 @@ test('batch decrypt preserves HTOS folders without duplicate root sidecars', asy
   await openApp(page);
   const first = storedZip([
     ['sdimg_DATA/sce_sys/param.sfo', 'sfo'],
+    ['sdimg_DATA/chives.dat', 'first'],
     ['chives.json', '{"schema_version":1}'],
   ]);
   const second = storedZip([
     ['sdimg_DATA/sce_sys/param.sfo', 'sfo2'],
+    ['sdimg_DATA/chives.dat', 'second'],
     ['chives.json', '{"schema_version":1,"other":2}'],
   ]);
   const output = await page.evaluate(async ({ first, second }) => {
@@ -154,8 +156,8 @@ test('batch decrypt preserves HTOS folders without duplicate root sidecars', asy
     return Array.from(new Uint8Array(await archive.build().arrayBuffer()));
   }, { first: Array.from(first), second: Array.from(second) });
   expect(zipNames(Buffer.from(output)).sort()).toEqual([
-    'chives.json', 'sdimg_DATA/sce_sys/param.sfo',
-    'sdimg_DATA_2/chives.json', 'sdimg_DATA_2/sce_sys/param.sfo',
+    'chives.json', 'sdimg_DATA/chives.dat', 'sdimg_DATA/sce_sys/param.sfo',
+    'sdimg_DATA_2/chives.dat', 'sdimg_DATA_2/chives.json', 'sdimg_DATA_2/sce_sys/param.sfo',
   ]);
 });
 

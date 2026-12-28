@@ -22,7 +22,7 @@ Native PFS creation and save installation still require validation on a PS5.
 
 ## GTA6 decrypted imports
 
-Decrypted GTA6 imports (`PPSA01547`, `PPSA29660`, and `PPSA38500`) automatically rebuild their second-layer encrypted `ASAV` payloads from each save's `chives.dat` before installation. Keep `chives.dat` with the decrypted files. Multisave ZIPs are processed independently, one metadata file and container at a time; encrypted image imports are not reprocessed.
+For GTA6 (`PPSA01547`, `PPSA29660`, and `PPSA38500`), decrypted exports include editable files and a separate `chives.dat` for each save. Keep this file beside the decrypted contents. Encrypt and Import restore the protected files and remove the sidecar before finalizing the image. Mounting a system save also cleans up sidecars left by earlier imports. Download Decrypted ZIP uses a temporary copy, so exporting does not replace the mounted files with plaintext.
 
 ## Online Saves
 

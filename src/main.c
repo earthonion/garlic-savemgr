@@ -2931,6 +2931,78 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      return 0;
  }
 
+ void http_json(int sock, const char *json);
+
+ /* The second-layer codec only operates on a scratch copy for exports.
+  * Use the native mount's metadata even when the ZIP reads files from that copy. */
+ static int mounted_title_id(char title[16]) {
+     sfo_info_t info = {0};
+     char path[MAX_PATH_LEN];
+     snprintf(path, sizeof(path), "%s/sce_sys/param.sfo", g_mount_point);
+     int result = parse_sfo(path, &info);
+     if (result < 0 && ps5param_cached_for_mount(g_mount_point))
+         result = parse_sfo_mem(ps5param_cache_data(), ps5param_cache_size(), &info);
+     if (result == 0 && info.title_id[0])
+         snprintf(title, 16, "%s", info.title_id);
+     else if (g_mounted_idx >= 0 && g_mounted_idx < g_save_count)
+         snprintf(title, 16, "%s", g_saves[g_mounted_idx].title_id);
+     else return -1;
+     return 0;
+ }
+
+ static int pack_mounted_layer(int sock, const char *title) {
+     char error[256] = {0};
+     int packed = second_layer_pack_mount(g_mount_point, title, error, sizeof(error));
+     if (packed < 0) {
+         char escaped[512], json[768];
+         chives_escape(error, escaped, sizeof(escaped));
+         snprintf(json, sizeof(json), "{\"error\":\"%s\"}", escaped);
+         http_json(sock, json);
+         return -1;
+     }
+     if (packed > 0)
+         logprintf("[GarlicMgr] GTA6 second layer packed for %s (%d files)\n", title, packed);
+     return 0;
+ }
+
+ static int pack_encrypt_layer(int sock) {
+     char sidecar[MAX_PATH_LEN], title[16];
+     snprintf(sidecar, sizeof(sidecar), "%s/chives.dat", g_mount_point);
+     struct stat info;
+     if (stat(sidecar, &info) < 0 && errno == ENOENT) return 0;
+     if (mounted_title_id(title) < 0 || !second_layer_handles_title(title)) {
+         http_json(sock, "{\"error\":\"Cannot match chives.dat to a supported save title\"}");
+         return -1;
+     }
+     return pack_mounted_layer(sock, title);
+ }
+
+ static void clear_export_stage(char *stage) {
+     if (!stage[0]) return;
+     delete_recursive(stage);
+     rmdir(stage);
+     stage[0] = 0;
+ }
+
+ static int stage_decrypted_export(const char *title, char stage[MAX_PATH_LEN]) {
+     stage[0] = 0;
+     if (!second_layer_handles_title(title)) return 0;
+     mkdir("/data/garlic", 0700);
+     mkdir(BACKUP_TMP_DIR, 0700);
+     snprintf(stage, MAX_PATH_LEN, BACKUP_TMP_DIR "/layer-XXXXXX");
+     if (!mkdtemp(stage)) {
+         stage[0] = 0;
+         return -1;
+     }
+     char err[256] = {0};
+     if (copy_dir_recursive(g_mount_point, stage) < 0 ||
+         second_layer_unpack_export(stage, title, err, sizeof(err)) < 0) {
+         clear_export_stage(stage);
+         return -1;
+     }
+     return 0;
+ }
+
  static void zip_send(int sock, const char *base, const char *metadata, const char *root) {
      zip_entry_t *entries = malloc((MAX_ZIP_ENTRIES + 5) * sizeof(zip_entry_t));
      if (!entries) return;
@@ -2944,7 +3016,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
              snprintf(entries[i].name,sizeof(entries[i].name),"%s/%s",root,relative);
          }
      }
-     int real_sfo = ps5param_cached_for_mount(base);
+     int real_sfo = ps5param_cached_for_mount(g_mount_point);
      if (real_sfo) {
          int found = 0;
          for (int i = 0; i < count; i++) {
@@ -3580,7 +3652,8 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
         else
             snprintf(save_dir, sizeof(save_dir), "%s/%s/%s", stage_root, g_saves[i].user_id, g_saves[i].save_name);
          recursive_mkdir(save_dir); /* the profile folder does not exist yet */
-         if (copy_dir_recursive_impl(g_mount_point, save_dir, 1) < 0) {
+         if (copy_dir_recursive_impl(g_mount_point, save_dir, 1) < 0 ||
+             second_layer_unpack_export(save_dir, title_id, err, err_sz) < 0) {
              unmount_save();
              snprintf(err, err_sz, "Cannot export decrypted files for %s", g_saves[i].save_name);
              goto fail;
@@ -6231,6 +6304,14 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          }
 
          const char *tid = sfo_title_id[0] ? sfo_title_id : g_saves[idx].title_id;
+         /* Repair older imports only on the writable copy of a system save.
+          * Failed repairs must never be copied back to the installed image. */
+         if (!is_dir && g_local_copy[0] && second_layer_handles_title(tid) &&
+             pack_mounted_layer(sock, tid) < 0) {
+             g_mount_discard_changes = 1;
+             unmount_save();
+             return;
+         }
          int need = snprintf(NULL, 0,
              "{\"title_id\":\"%s\",\"save_name\":\"%s\",\"mount\":\"%s\","
              "\"account_id\":\"%s\",\"save_title\":\"%s\",\"sfo_zeroed\":%s,\"db_found\":%s,\"blob_found\":%s,\"files\":[",
@@ -6570,6 +6651,11 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              }
              if (meta_len > 0) export_metadata = metadata;
          }
+         char title[16] = {0}, stage[MAX_PATH_LEN] = {0};
+         if (image[0] && mounted_title_id(title) == 0 && stage_decrypted_export(title, stage) < 0) {
+             http_json(sock, "{\"error\":\"Cannot prepare GTA6 decrypted export\"}");
+             return;
+         }
          char hdr[512];
          int hlen = snprintf(hdr, sizeof(hdr),
              "HTTP/1.1 200 OK\r\n"
@@ -6578,7 +6664,8 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              "Connection: close\r\n"
              "\r\n");
          send(sock, hdr, hlen, 0);
-         zip_send(sock, g_mount_point, export_metadata, g_encrypted_name);
+         zip_send(sock, stage[0] ? stage : g_mount_point, export_metadata, g_encrypted_name);
+         clear_export_stage(stage);
          return;
      }
 
@@ -6634,6 +6721,9 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
          /* Copy decrypted files from mount point to USB */
          int cpret = copy_dir_recursive(g_mount_point, save_dir);
+         char layer_err[256];
+         if (cpret == 0 && second_layer_unpack_export(save_dir, s->title_id, layer_err, sizeof(layer_err)) < 0)
+             cpret = -1;
          if (cpret == 0) cpret = chives_write_export(g_local_copy[0] ? g_local_copy : g_mounted_path,
                                                     g_mount_point,save_dir);
 
@@ -7422,6 +7512,11 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              }
          }
 
+         if (pack_encrypt_layer(sock) < 0) {
+             if (unmount_save() == 0) unlink(tmp);
+             return;
+         }
+
          /* Optional: patch account ID in param.sfo */
          char *ap = strstr(url, "aid=");
          if (ap) {
@@ -8087,6 +8182,8 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                 g_enc_ps4 = sfo_is_ps4(&sfo_tmp, g_enc_ps4);
          }
 
+         if (!g_enc_ps4 && pack_encrypt_layer(sock) < 0) return;
+
          /* Apply the reviewed target only when ownership needs a change. */
          if (resign_account) {
              char sfo_path[MAX_PATH_LEN];
@@ -8535,6 +8632,12 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              g_enc_ps4 = sfo_is_ps4(&sfo, g_enc_ps4);
              printf("[GarlicMgr] import_usb: encrypted %s/%s FORMAT=%s %s\n",
                     sfo.title_id, sfo.dir_name, sfo.format, g_enc_ps4 ? "PS4" : "PS5");
+
+             if (!g_enc_ps4 && pack_mounted_layer(sock, sfo.title_id) < 0) {
+                 g_mount_discard_changes = 1;
+                 unmount_save();
+                 return;
+             }
 
              /* Get user info */
              char uid_hex[16] = {0};
@@ -9005,6 +9108,10 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          }
          sync();
          printf("[GarlicMgr] import_usb: copied files into PFS\n");
+         if (!is_ps4 && pack_mounted_layer(sock, sfo.title_id) < 0) {
+             if (unmount_save() == 0) unlink(tmp);
+             return;
+         }
 
          /* Resign param.sfo */
          uint64_t local_aid = 0;
@@ -9306,22 +9413,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                 sfo.title_id, sfo.dir_name, sfo.main_title, (unsigned long long)sfo.blocks,
                 sfo.format, g_enc_ps4 ? "(PS4)" : "(PS5)");
 
-         if (!g_enc_ps4 && g_image_fresh &&
-             strcmp(g_mounted_path, "/data/save_files/_tmp_enc") == 0) {
-             char layer_err[256] = {0};
-             int packed = second_layer_pack_mount(g_mount_point, sfo.title_id,
-                                                  layer_err, sizeof(layer_err));
-             if (packed < 0) {
-                 char escaped[512], json[768];
-                 chives_escape(layer_err, escaped, sizeof(escaped));
-                 snprintf(json, sizeof(json), "{\"error\":\"%s\"}", escaped);
-                 http_json(sock, json);
-                 return;
-             }
-             if (packed > 0)
-                 logprintf("[GarlicMgr] GTA6 second layer packed for %s (%d files)\n",
-                           sfo.title_id, packed);
-         }
+         if (!g_enc_ps4 && pack_mounted_layer(sock, sfo.title_id) < 0) return;
 
          /* Get user info — prefer uid query param, fallback to foreground user */
          char uid_hex[16] = {0};
@@ -9789,11 +9881,20 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              total++;
              }
 
+             char stage[MAX_PATH_LEN];
+             if (stage_decrypted_export(tid, stage) < 0) {
+                 unmount_save();
+                 for (int j=0;j<total;j++) free(all_entries[j].data);
+                 free(all_entries); free(indices);
+                 http_json(sock,"{\"error\":\"Cannot prepare GTA6 decrypted title export\"}"); return;
+             }
+             const char *export_root = stage[0] ? stage : g_mount_point;
              /* Collect file list from mounted save */
              zip_entry_t *tmp_entries = malloc(MAX_ZIP_ENTRIES * sizeof(zip_entry_t));
              int tmp_count = 0;
-             collect_files(g_mount_point, "", tmp_entries, &tmp_count);
+             collect_files(export_root, "", tmp_entries, &tmp_count);
              if (tmp_count > MAX_ZIP_ENTRIES - game_total) {
+                 clear_export_stage(stage);
                  free(tmp_entries); unmount_save();
                  for (int j=0;j<total;j++) free(all_entries[j].data);
                  free(all_entries); free(indices);
@@ -9813,7 +9914,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  de->data = NULL;
 
                  char fullpath[MAX_PATH_LEN];
-                 snprintf(fullpath, sizeof(fullpath), "%s/%s", g_mount_point, tmp_entries[f].name);
+                 snprintf(fullpath, sizeof(fullpath), "%s/%s", export_root, tmp_entries[f].name);
                  if (de->size > 0) {
                      int fd = open(fullpath, O_RDONLY);
                      if (fd >= 0) {
@@ -9914,6 +10015,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  de->crc = de->data ? calc_crc(de->data, de->size) : 0;
                  total++;
              }
+             clear_export_stage(stage);
              free(tmp_entries);
              unmount_save();
          }
@@ -10324,6 +10426,9 @@ static void gs_local_action(int sock, const char *method, const char *url, const
             else
                 snprintf(save_dir, sizeof(save_dir), "%s/%s/%s", title_dir, g_saves[i].user_id, g_saves[i].save_name);
              int cpret = copy_dir_recursive(g_mount_point, save_dir);
+             char layer_err[256];
+             if (cpret == 0 && second_layer_unpack_export(save_dir, tid, layer_err, sizeof(layer_err)) < 0)
+                 cpret = -1;
              if (cpret == 0) cpret = chives_write_export(g_local_copy[0] ? g_local_copy : g_mounted_path,
                                                         g_mount_point,save_dir);
              unmount_save();
