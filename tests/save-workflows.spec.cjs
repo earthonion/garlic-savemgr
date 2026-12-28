@@ -455,7 +455,7 @@ test('encrypted multi-save ZIP imports each raw PS5 image separately', async ({ 
   await expect(page.locator('#log')).toContainText('Import: 3 succeeded, 0 failed, 0 skipped');
 });
 
-test('decrypted automatic-backup setting defaults off and survives save', async ({ page }) => {
+test('automatic-backup format defaults to encrypted and survives save', async ({ page }) => {
   const config = {
     enabled: false,
     provider: 'ftp',
@@ -469,20 +469,22 @@ test('decrypted automatic-backup setting defaults off and survives save', async 
     '/api/settings/cloud': async route => {
       if (route.request().method() === 'POST') {
         saved = route.request().postDataJSON();
-        config.auto_backup.decrypted = saved.auto_backup.decrypted;
+        config.auto_backup = saved.auto_backup;
         return json(route, { ok: true });
       }
       return json(route, { config });
     },
   });
   await page.locator('nav .tab[data-tab="settings"]').click();
-  const toggle = page.locator('#setAutoDecrypted');
-  await expect(toggle).toBeVisible();
-  await expect(toggle).not.toBeChecked();
-  await toggle.check();
-  await page.getByRole('button', { name: 'Save Settings', exact: true }).click();
-  await expect.poll(() => saved && saved.auto_backup.decrypted).toBe(true);
-  await expect(toggle).toBeChecked();
+  const format = page.locator('#setAutoFormat');
+  await expect(format).toHaveValue('encrypted');
+  for (const [value, decrypted, both] of [['decrypted', true, false], ['both', false, true], ['encrypted', false, false]]) {
+    saved = null;
+    await format.selectOption(value);
+    await page.getByRole('button', { name: 'Save Settings', exact: true }).click();
+    await expect.poll(() => saved && [saved.auto_backup.decrypted, saved.auto_backup.both]).toEqual([decrypted, both]);
+    await expect(format).toHaveValue(value);
+  }
 });
 for (const usb of [true, false]) {
   test(`Delete All Saves on a ${usb ? 'USB' : 'console'} title only targets ${usb ? 'USB' : 'console'} saves`, async ({ page }) => {
