@@ -32,6 +32,7 @@
  #include <ps5/kernel.h>
  #include "sqlite3.h"
  #include "url_query.h"
+ #include "file_copy.h"
  #include "CMP/ps5param.h"
  #include "CMP/pfs_rebuild.h"
  #include "CMP/lifecycle.h"
@@ -1582,38 +1583,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
   * mounts + PPR-authenticates cleanly but the game flags the save as
   * corrupted — see garlic-worker v1.1.6. fchmod after open is defensive
   * against a future umask that would clear world-write bits. */
- static int copy_file(const char *src, const char *dst) {
-     int sfd = open(src, O_RDONLY);
-     if (sfd < 0) return -1;
-     int dfd = open(dst, O_CREAT | O_WRONLY | O_TRUNC, 0777);
-     if (dfd < 0) { int saved_errno = errno; close(sfd); errno = saved_errno; return -2; }
-     fchmod(dfd, 0777);
-     char *buf = malloc(BUF_SIZE);
-     if (!buf) { close(sfd); close(dfd); errno = ENOMEM; return -3; }
-     int result = 0, saved_errno = 0;
-     for (;;) {
-         ssize_t n = read(sfd, buf, BUF_SIZE);
-         if (n < 0 && errno == EINTR) continue;
-         if (n < 0) { result = -4; saved_errno = errno; break; }
-         if (n == 0) break;
-         ssize_t offset = 0;
-         while (offset < n) {
-             ssize_t written = write(dfd, buf + offset, (size_t)(n - offset));
-             if (written < 0 && errno == EINTR) continue;
-             if (written <= 0) {
-                 result = -5; saved_errno = written < 0 ? errno : EIO;
-                 break;
-             }
-             offset += written;
-         }
-         if (result < 0) break;
-     }
-     free(buf);
-     close(sfd);
-     if (close(dfd) < 0 && result == 0) { result = -5; saved_errno = errno; }
-     if (result < 0) errno = saved_errno;
-     return result;
- }
+ /* copy_file() lives in file_copy.h so it can be tested on the host. */
 
  /* ── Recursive directory copy ───────────────────────────────────── */
  static int copy_dir_recursive_impl(const char *src, const char *dst, int skip_sidecar) {
@@ -10386,6 +10356,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          int copied = 0, failed = 0;
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0 || !save_matches_profile(&g_saves[i], uid)) continue;
+             if (g_saves[i].is_usb) continue; /* already on USB: src and dst can be the same file */
              char dst[MAX_PATH_LEN];
              if (uid[0])
                 snprintf(dst, sizeof(dst), "%s/%s", title_dir, g_saves[i].save_name);
@@ -10461,6 +10432,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          int copied = 0, failed = 0;
          for (int i = 0; i < g_save_count; i++) {
              if (strcmp(g_saves[i].title_id, tid) != 0 || !save_matches_profile(&g_saves[i], uid)) continue;
+             if (g_saves[i].is_usb) continue; /* already on USB: src and dst can be the same file */
 
              if (g_mounted) unmount_save();
              int ret = mount_save(i);

@@ -57,7 +57,7 @@ $(BEARSSL_LIB): $(BEARSSL_DIR)/inc/bearssl.h $(BEARSSL_OBJS)
 	@$(PS5_AR) rcs $@ $(BEARSSL_OBJS)
 	@echo "AR $@"
 
-garlic-savemgr.elf: src/main.c src/garlicsaves.c src/gdrive_direct.c src/garlicsaves.h src/garlicsaves_trust_anchors.h src/gdrive_direct.h src/gdrive_trust_anchors.h src/sfo_account.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS) $(BEARSSL_LIB)
+garlic-savemgr.elf: src/main.c src/garlicsaves.c src/gdrive_direct.c src/garlicsaves.h src/garlicsaves_trust_anchors.h src/gdrive_direct.h src/gdrive_trust_anchors.h src/sfo_account.h src/file_copy.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS) $(BEARSSL_LIB)
 	$(PS5_CC) $(CFLAGS) $(LDFLAGS) -o $@ src/main.c src/garlicsaves.c src/gdrive_direct.c src/miniz_tinfl.o src/sqlite3.o $(CMP_SRCS) $(BEARSSL_LIB) $(LIBS)
 
 clean:
