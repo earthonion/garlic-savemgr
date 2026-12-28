@@ -543,12 +543,12 @@ static int read_file(const char *path, buffer_t *output) {
     return close(fd) < 0 ? -1 : 0;
 }
 
-static int write_file(const char *path, const buffer_t *input) {
+static int write_file(const char *path, const uint8_t *data, size_t size) {
     int fd = open(path, O_WRONLY | O_TRUNC);
     if (fd < 0) return -1;
     size_t offset = 0;
-    while (offset < input->size) {
-        ssize_t count = write(fd, input->data + offset, input->size - offset);
+    while (offset < size) {
+        ssize_t count = write(fd, data + offset, size - offset);
         if (count < 0 && errno == EINTR) continue;
         if (count <= 0) {
             close(fd);
@@ -649,7 +649,11 @@ int second_layer_pack_mount(const char *root, const char *title_id,
             buffer_free(&output);
             goto fail;
         }
-        if (changed && write_file(target, &output) < 0) {
+        /* The staged file contains plaintext even when the user made no edits.
+         * In that case the sidecar already holds the exact protected file. */
+        const uint8_t *protected_data = changed ? output.data : original;
+        size_t protected_size = changed ? output.size : (size_t)original_size;
+        if (write_file(target, protected_data, protected_size) < 0) {
             snprintf(err, err_sz, "GTA6 second-layer write failed: %s", path);
             free(path);
             buffer_free(&plaintext);

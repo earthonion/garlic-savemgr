@@ -798,3 +798,19 @@ test('Save DB connection is separate from Apollo browsing', async ({page}) => {
   await page.getByText('Apollo · PS4').click();
   await expect(page.locator('#online-list')).toContainText('Example Game');
 });
+
+test('Import shows the destination and opens each GarlicSaves source on mobile', async ({ page }) => {
+  await page.setViewportSize({width: 360, height: 760});
+  await openApp(page, {
+    '/api/cloud/garlicsaves/list': route => json(route, {connected: false}),
+    '/api/cloud/garlicsaves/dbcatalog': route => json(route, {connected: false}),
+  });
+  await page.locator('.hamburger').click();
+  await page.locator('#mobmenu [data-tab="import"]').click();
+  await expect(page.locator('.import-hub header')).toContainText('test-user');
+  await page.getByText('Restore from GarlicSaves').click();
+  await expect(page.locator('#garlicRestore')).toContainText('private backups');
+  await expect(page.locator('#garlicRestore button')).toBeVisible();
+  await page.getByText('Browse Save DB').click();
+  await expect(page.locator('#dbConnect')).toBeVisible();
+});

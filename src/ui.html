@@ -248,7 +248,32 @@
     .dest-card > label:hover { background: var(--gl) }
     .dest-card { overflow: hidden }
     #garlicStatus { color: var(--dm); overflow-wrap: anywhere }
-    #garlicRestore { color: var(--dm); overflow-wrap: anywhere }
+    .import-hub { width: min(100%, 580px); display: grid; gap: 16px }
+    .import-hub header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px }
+    .import-hub h2 { font-size: 20px }
+    .import-hub header p { color: var(--dm); font-size: 12px; overflow-wrap: anywhere }
+    .import-hub strong { color: var(--tx) }
+    .import-hub #dz { width: 100%; max-width: none; padding: 24px; gap: 16px }
+    .import-local-actions, .import-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100% }
+    .import-hub #dz .bbtn { min-width: 0; margin: 0 }
+    .import-hub details { color: var(--dm); font-size: 12px; width: 100%; text-align: center }
+    .import-hub summary { cursor: pointer; color: #a5b4fc }
+    .import-hub details p { text-align: left; margin-top: 8px }
+    .import-sources .btn { background: var(--s2); border: 1px solid var(--bd); color: var(--tx); min-height: 42px }
+    .import-sources .btn:hover { border-color: var(--light); background: var(--gl) }
+    #garlicRestore { color: var(--dm); overflow-wrap: anywhere; background: var(--s1); border: 1px solid var(--bd); border-radius: 10px; padding: 16px }
+    #garlicRestore:empty { display: none }
+    .backup-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--bd) }
+    .backup-row:last-child { border: none; padding-bottom: 0 }
+    .backup-row button { flex-shrink: 0 }
+    .backup-row strong, .backup-row small { display: block }
+    .backup-row small { margin-top: 4px; color: var(--dm) }
+    @media (max-width: 480px) {
+      .import-hub #dz { padding: 18px 12px }
+      .import-local-actions, .import-sources { grid-template-columns: 1fr }
+      .backup-row { flex-wrap: wrap }
+      .backup-row button { width: 100% }
+    }
 
     .drop {
       background: var(--s2); border: 1px dashed rgba(255,255,255,.18); border-radius: 10px;
@@ -1317,18 +1342,24 @@ function renderCt() {
 
   } else if (tab === 'import') {
     c.className = 'ct ctr';
-    c.innerHTML =
-      '<div class="drop" id="dz">'
+    c.innerHTML = '<section class="import-hub">'
+      + '<header><h2>' + t('nav.import', 'Import') + '</h2>'
+      + '<p>' + t('import.destination', 'Destination') + ' <strong>' + esc(profileLabel(curUid)) + '</strong></p></header>'
+      + '<div class="drop" id="dz">'
       + '<div class="dlbl">' + t('drop.import', 'Drop a decrypted save folder, encrypted save file or ZIP archive to import') + '</div>'
-      + '<div style="font-size:11px;color:var(--dm);margin:6px 0">' + t('import.folder_hint', 'Folder: must contain sce_sys/param.sfo')
-      + '<br>' + t('import.zip_hint', 'ZIP: one or more decrypted save folders or encrypted PS5 save images')
-      + '<br>' + t('import.encrypted_hint', 'Encrypted: PS4 drop image + .bin key together')
-      + '<br>' + t('import.ps4_owner_hint', 'PS4: ownership recovery is attempted automatically. If incomplete, import continues with a warning.') + '</div>'
-      + '<button class="bbtn" onclick="browseFolder()" style="margin-right:8px">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
-      + '<button class="bbtn" onclick="browseEncFile()">' + t('drop.browse_files', 'Browse File') + '</button></div>';
-    c.insertAdjacentHTML('beforeend', '<div style="padding:16px;max-width:720px;width:100%">'
-      + '<button class="btn" onclick="garlicBrowse()">Restore from GarlicSaves</button>'
-      + '<div id="garlicRestore" role="status" style="margin-top:12px;text-align:left"></div></div>');
+      + '<div class="import-local-actions">'
+      + '<button class="bbtn" onclick="browseFolder()">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
+      + '<button class="bbtn" onclick="browseEncFile()">' + t('drop.browse_files', 'Browse File') + '</button></div>'
+      + '<details><summary>' + t('import.formats', 'Supported formats') + '</summary>'
+      + '<p>' + t('import.folder_hint', 'Folder: must contain sce_sys/param.sfo') + '</p>'
+      + '<p>' + t('import.zip_hint', 'ZIP: one or more decrypted save folders or encrypted PS5 save images') + '</p>'
+      + '<p>' + t('import.encrypted_hint', 'Encrypted: PS4 drop image + .bin key together') + '</p></details></div>'
+      + '<div class="import-sources">'
+      + '<button class="btn" onclick="garlicBrowse()" aria-controls="garlicRestore">'
+      + t('import.restore_garlic', 'Restore from GarlicSaves') + '</button>'
+      + '<button class="btn" onclick="onlineSource=\'savedb\';switchTab(\'online\')">'
+      + t('import.browse_savedb', 'Browse Save DB') + '</button></div>'
+      + '<div id="garlicRestore" aria-live="polite"></div></section>';
     setupImportDZ('dz');
 
   } else if (tab === 'online') {
@@ -1449,19 +1480,31 @@ async function garlicBrowse() {
   try {
     const data = await garlicCall('list', uid);
     if (!panel.isConnected || curUid !== uid) return;
-    if (data.connected === false) throw new Error('Connect this PS5 user in Settings → GarlicSaves first.');
+    if (data.connected === false) {
+      panel.textContent = t('import.connect_first', 'Connect this PS5 profile to GarlicSaves to see its private backups.');
+      const settings = document.createElement('button');
+      settings.className = 'bbtn';
+      settings.textContent = t('settings.title', 'Settings');
+      settings.onclick = () => switchTab('settings');
+      panel.append(document.createElement('br'), settings);
+      return;
+    }
     const rows = data.backups.filter(b => b.state === 'ready' && /\.zip$/i.test(b.name));
-    panel.textContent = rows.length ? 'Choose a backup for ' + profileLabel(uid) : 'No completed ZIP backups found.';
+    panel.textContent = rows.length ? t('import.choose_backup', 'Choose a backup for {profile}', {profile: profileLabel(uid)})
+      : t('import.no_backups', 'No completed ZIP backups found.');
     for (const row of rows) {
       const item = document.createElement('div');
-      item.style.cssText = 'display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--bd)';
-      const name = document.createElement('span');
-      name.style.overflowWrap = 'anywhere';
-      name.textContent = [row.title_id, row.name, fmtB(row.size_bytes), row.created_at.slice(0, 10)].filter(Boolean).join(' · ');
+      item.className = 'backup-row';
+      const name = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = row.name;
+      const meta = document.createElement('small');
+      meta.textContent = [row.title_id, fmtB(row.size_bytes), row.created_at.slice(0, 10)].filter(Boolean).join(' · ');
+      name.append(title, meta);
       const button = document.createElement('button');
       button.className = 'bbtn';
       button.disabled = row.size_bytes > 512 * 1024 * 1024;
-      button.textContent = button.disabled ? 'Over 512 MiB' : 'Choose slots';
+      button.textContent = button.disabled ? 'Over 512 MiB' : t('import.choose_slots', 'Choose slots');
       button.onclick = () => garlicPreview(row, uid, panel);
       item.append(name, button);
       panel.append(item);
@@ -1498,15 +1541,20 @@ async function garlicPreview(row, uid, panel) {
     const blob = await garlicCall('download', uid, row.id);
     const slots = await garlicSlots(blob, row.title_id);
     if (!panel.isConnected || uid !== curUid) return;
-    panel.textContent = 'Select slots to restore to ' + profileLabel(uid);
+    panel.textContent = t('import.select_restore', 'Select slots to restore to {profile}', {profile: profileLabel(uid)});
+    const back = document.createElement('button');
+    back.className = 'tab';
+    back.textContent = t('import.backups', 'Back to backups');
+    back.onclick = garlicBrowse;
+    panel.append(back);
     const selected = new Set();
     const restore = document.createElement('button');
     restore.className = 'btn grn';
-    restore.textContent = 'Restore selected';
+    restore.textContent = t('import.restore_selected', 'Restore selected');
     restore.disabled = true;
     for (const slot of slots) {
       const label = document.createElement('label');
-      label.style.cssText = 'display:block;padding:10px 0;overflow-wrap:anywhere';
+      label.style.cssText = 'display:block;padding:10px 0;overflow-wrap:anywhere;cursor:pointer';
       const choice = document.createElement('input');
       choice.type = 'checkbox';
       choice.onchange = () => {

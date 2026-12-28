@@ -127,12 +127,14 @@ static void check_protected_file(const char *path) {
     free(contents);
 }
 
-static void test_container(const char *root) {
+static void test_container(const char *root, int unchanged) {
     assert(mkdir(root, 0700) == 0);
     char path[512];
     uint8_t *metadata = malloc(METADATA_SIZE);
     assert(metadata);
     make_metadata(metadata);
+    /* The protected reference already contains the plaintext below. */
+    if (unchanged) memcpy(metadata + 32, edited_prefix, sizeof(edited_prefix));
     snprintf(path, sizeof(path), "%s/chives.dat", root);
     write_bytes(path, metadata, METADATA_SIZE);
     free(metadata);
@@ -156,8 +158,8 @@ int main(void) {
     char first[512], second[512];
     snprintf(first, sizeof(first), "%s/save0", root);
     snprintf(second, sizeof(second), "%s/save1", root);
-    test_container(first);
-    test_container(second);
+    test_container(first, 0);
+    test_container(second, 1);
     char error[256] = {0};
     assert(second_layer_pack_mount(first, "PPSA00000", error, sizeof(error)) == 0);
     puts("GTA6 second-layer reference and multisave tests passed");
