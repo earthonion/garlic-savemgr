@@ -42,7 +42,7 @@ jobs:
       - name: Build PS5 Payload SDK from source
         run: |
           git clone https://github.com/ps5-payload-dev/sdk.git /tmp/ps5-sdk-src
-          git -C /tmp/ps5-sdk-src checkout --detach dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+          git -C /tmp/ps5-sdk-src checkout --detach ca939c8d983adfce23df9d58d803695452424e3b
           make -C /tmp/ps5-sdk-src DESTDIR=/tmp/ps5-payload-sdk install
 
       - name: Build
