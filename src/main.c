@@ -6713,6 +6713,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              http_json(sock, json);
              return;
          }
+         g_mount_discard_changes = 1; /* only reading: never rewrite the console save */
 
          /* Create USB destination dirs */
          char usb_base[64];
@@ -10448,6 +10449,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              if (g_mounted) unmount_save();
              int ret = mount_save(i);
              if (ret < 0) { failed++; continue; }
+             g_mount_discard_changes = 1; /* only reading: never rewrite the console save */
 
              char save_dir[MAX_PATH_LEN];
              if (uid[0])
