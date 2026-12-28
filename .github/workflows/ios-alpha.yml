@@ -4,11 +4,17 @@ on:
     branches: [ios-alpha]
     paths: ['ios/**', '.github/workflows/ios-alpha.yml']
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner
+        type: choice
+        options: [macos-latest, macos-15]
+        default: macos-latest
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
