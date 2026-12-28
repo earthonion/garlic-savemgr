@@ -51,6 +51,9 @@ You can also create the file manually:
   },
   "backup_targets": {
     "keep_last": 0,
+    "garlicsaves": {
+      "enabled": false
+    },
     "local": {
       "enabled": false,
       "path": "/data/garlic/backups"
@@ -90,13 +93,14 @@ The Browse tab exposes Cloud Backup actions for a selected save and for all save
 
 Supported destinations:
 
+- `garlicsaves`: sends backups directly to GarlicSaves over HTTPS using a backup-only device authorization.
 - `local`: writes encrypted/restorable ZIP archives on the PS5, defaulting to `/data/garlic/backups`.
 - `usb`: writes encrypted/restorable ZIP archives to a connected USB drive, defaulting to `/mnt/usb0/garlic-backups`.
 - `ftp`: uploads from the PS5 to a passive plain FTP server.
 - `google_drive` with `"mode": "browser"`: the browser fetches the backup ZIP from the PS5 and uploads it to Google Drive. Use service-account auth for Shared Drives, or Browser OAuth Token auth for normal personal My Drive folders.
 - `google_drive` with `"mode": "direct"`: the PS5 uploads the ZIP to Google Drive itself over HTTPS (TLS via the bundled [BearSSL](https://bearssl.org/), certificates checked against the embedded Google Trust Services / GlobalSign roots). Works for manual and auto backups without a browser. Needs OAuth2 `client_id`, `client_secret` and `refresh_token` (service accounts are not supported in direct mode).
 
-The legacy top-level `provider` field still works, but `backup_targets` can enable multiple destinations at once. Manual and auto title backups package one encrypted/restorable ZIP under `/data/garlic/tmp`, then distribute that same ZIP to every enabled PS5-side destination (`local`, `usb`, `ftp`, and `google_drive` in direct mode), so for example FTP and Google Drive can both receive every backup. Google Drive browser mode remains a browser/queue destination.
+The legacy top-level `provider` field still works, but `backup_targets` can enable multiple destinations at once. Manual and auto title backups package one encrypted/restorable ZIP under `/data/garlic/tmp`, then distribute that same ZIP to every enabled PS5-side destination (`local`, `usb`, `ftp`, `garlicsaves`, and `google_drive` in direct mode), so for example FTP and Google Drive can both receive every backup. Google Drive browser mode remains a browser/queue destination.
 
 ### Backup retention (`keep_last`)
 
@@ -105,7 +109,18 @@ Every backup writes a new timestamped, profile-tagged ZIP (`<target>/<TitleID>/<
 - `0` (default): keep everything, same as before.
 - `N` (1-1000): after a ZIP is written successfully to the `local` or `usb` target, only the N newest ZIPs of the same series stay in that folder; older ones are deleted and each deletion is logged.
 
-A series is every file in the same folder named `<YYYYMMDD-HHMMSS>_<rest>` with the same `<rest>` as the new file (same title, same user/`all`, same save). Files with other names, `.tmp` files and folders are never touched. The ZIP that was just written is always kept, even if a file with a newer timestamp exists (for example after a clock change); it counts as one of the N. FTP and Google Drive are not pruned. If a POST to `/api/settings/cloud` leaves out `keep_last`, the stored value is kept.
+A series is every file in the same folder named `<YYYYMMDD-HHMMSS>_<rest>` with the same `<rest>` as the new file (same title, same user/`all`, same save). Files with other names, `.tmp` files and folders are never touched. The ZIP that was just written is always kept, even if a file with a newer timestamp exists (for example after a clock change); it counts as one of the N. The local retention setting applies only to USB and local folders. If a POST to `/api/settings/cloud` leaves out `keep_last`, the stored value is kept.
+
+### GarlicSaves
+
+1. Open the PS5 web interface by its LAN IP and select the console profile. Use a trusted network since anyone with access to the local interface can operate that profile's backups.
+2. In **Settings → Backup Destinations**, check **GarlicSaves** and select **Connect GarlicSaves**. Open the displayed code link, sign in and approve the backup-only device. Each PS5 profile needs its own authorization. The console keeps the device credential in a private file under `/data/garlic` and the browser receives only the approval code.
+3. Check **Enable Cloud Backup** and choose **Save Settings**. Use the existing backup action for a save or title, or enable automatic backups. The PS5 sends the ZIP in 32 MiB parts, even after the browser closes. The clock must be correct for HTTPS.
+4. Choose **Import → Restore from GarlicSaves** to review completed ZIPs, select individual slots and confirm the destination profile. The browser checks ZIP integrity and matches PS4 images to their keys. The normal overwrite and account checks apply.
+
+The account's My Backups quota and eligibility apply. The console creates standard ZIPs under 4 GiB. Browser restores support archives and expanded contents up to 512 MiB each. Larger backups can be downloaded from My Backups. Choose **Disconnect** in Settings or revoke the device under **Account → Devices** on GarlicSaves. Manage stored backups on the website.
+
+### Google Drive
 
 For Google Drive browser mode, the Drive folder ID is required. Folder names like `ps5_saves` are not accepted as IDs. Service accounts do not have storage quota in normal My Drive folders, so they can only upload to Shared Drives or Workspace delegated drives. For a personal My Drive folder, select Browser OAuth Token in Settings and paste a Drive-scoped access token. Settings -> Test Drive Access verifies the selected auth can see and upload to the folder.
 
@@ -115,6 +130,7 @@ Set `auto_backup.decrypted` to true to mount each save and store its files in a 
 
 Auto upload behavior:
 
+- GarlicSaves uploads directly from the PS5 for the profile that owns the save.
 - FTP uploads immediately from the PS5 using the title ZIP selected by the automatic-backup format setting.
 - Local and USB targets write immediately from the PS5 using that same title ZIP. Files are written as `.tmp` first, then renamed to `.zip` when complete.
 - Google Drive browser mode writes pending ZIPs to `/data/garlic/cloud_queue/`. The Settings page polls the queue and uploads pending backups when the browser is open with valid Drive auth.
@@ -125,8 +141,8 @@ The manual API endpoints are:
 - `GET /api/settings/cloud`
 - `POST /api/settings/cloud`
 - `GET /api/cloud/status`
-- `GET /api/cloud/upload?idx=N&mode=enc`
-- `GET /api/cloud/upload_title?id=<title_id>&uid=<uid>&mode=enc`
+- `POST /api/cloud/upload?idx=N&mode=enc`
+- `POST /api/cloud/upload_title?id=<title_id>&uid=<uid>&mode=enc`
 - `GET /api/cloud/package?idx=N`
 - `GET /api/cloud/package_title?id=<title_id>&uid=<uid>`
 - `GET /api/cloud/auto_status`
@@ -135,6 +151,8 @@ The manual API endpoints are:
 - `GET /api/cloud/queue_download?id=<queue_id>`
 - `POST /api/cloud/queue_done?id=<queue_id>`
 - `GET /api/cloud/google/test` (direct Drive mode)
+
+The backup UI sends same-origin POST requests with `X-Garlic-Local: 1`. Legacy GET requests remain available for other destinations when GarlicSaves is disabled.
 
 Title-scoped endpoints (`export_title`, `export_title_dec`, `dump_title_usb`, `dump_title_dec_usb`, `delete_title`, `cloud/package_title`, `cloud/upload_title`) require `uid=<console-user-id>`; requests without it are rejected.
 

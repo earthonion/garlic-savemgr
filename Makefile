@@ -9,6 +9,7 @@ CFLAGS := -O2 -Wall -D_BSD_SOURCE -std=gnu11 -Isrc -Ithird_party/bearssl/inc -I$
 SQLITE_FLAGS := -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_WAL -w
 LDFLAGS := -L$(PS5_LIBDIR)
 LIBS := -lkernel_sys -lkernel -lSceSystemService -lSceUserService -lSceFsInternalForVsh -lSceRegMgr -lSceNet
+BRAND_FILES := src/branding/fira.woff2 src/branding/favicon.svg
 I18N_FILES := $(wildcard src/i18n/*.js)
 CMP_SRCS := $(wildcard src/CMP/*.c)
 BEARSSL_DIR := third_party/bearssl
@@ -23,11 +24,12 @@ all: garlic-savemgr.elf
 
 .DELETE_ON_ERROR:
 
-src/ui.h: src/ui.html src/i18n $(I18N_FILES) Makefile
+src/ui.h: src/ui.html $(BRAND_FILES) src/i18n $(I18N_FILES) Makefile
 	@set -e; \
 	ui_tmp=$$(mktemp); \
 	trap 'rm -f "$$ui_tmp"' EXIT HUP INT TERM; \
 	sed 's/__VERSION__/v$(VERSION)/g' $< > "$$ui_tmp"; \
+	sed -i "s|branding/fira.woff2|data:font/woff2;base64,$$(base64 -w0 src/branding/fira.woff2)|g; s|branding/favicon.svg|data:image/svg+xml;base64,$$(base64 -w0 src/branding/favicon.svg)|g" "$$ui_tmp"; \
 	for file in $(I18N_FILES); do sed -i '/^"__I18N_DICTIONARIES__";$$/r '"$$file" "$$ui_tmp"; done; \
 	sed -i '/^"__I18N_DICTIONARIES__";$$/d' "$$ui_tmp"; \
 	xxd -i -n src_ui_html "$$ui_tmp" > $@
@@ -55,15 +57,16 @@ $(BEARSSL_LIB): $(BEARSSL_DIR)/inc/bearssl.h $(BEARSSL_OBJS)
 	@$(PS5_AR) rcs $@ $(BEARSSL_OBJS)
 	@echo "AR $@"
 
-garlic-savemgr.elf: src/main.c src/gdrive_direct.c src/gdrive_direct.h src/gdrive_trust_anchors.h src/sfo_account.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS) $(BEARSSL_LIB)
-	$(PS5_CC) $(CFLAGS) $(LDFLAGS) -o $@ src/main.c src/gdrive_direct.c src/miniz_tinfl.o src/sqlite3.o $(CMP_SRCS) $(BEARSSL_LIB) $(LIBS)
+garlic-savemgr.elf: src/main.c src/garlicsaves.c src/gdrive_direct.c src/garlicsaves.h src/garlicsaves_trust_anchors.h src/gdrive_direct.h src/gdrive_trust_anchors.h src/sfo_account.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS) $(BEARSSL_LIB)
+	$(PS5_CC) $(CFLAGS) $(LDFLAGS) -o $@ src/main.c src/garlicsaves.c src/gdrive_direct.c src/miniz_tinfl.o src/sqlite3.o $(CMP_SRCS) $(BEARSSL_LIB) $(LIBS)
 
 clean:
 	rm -f garlic-savemgr.elf src/ui.h src/sqlite3.o src/miniz_tinfl.o src/_ui_tmp.html
 	rm -rf build/bearssl $(BEARSSL_LIB)
 
-ui-preview: src/ui.html src/i18n $(I18N_FILES)
-	mkdir -p $(PREVIEW_DIR)
+ui-preview: src/ui.html $(BRAND_FILES) src/i18n $(I18N_FILES)
+	mkdir -p $(PREVIEW_DIR)/branding
+	cp $(BRAND_FILES) $(PREVIEW_DIR)/branding/
 	sed 's/__VERSION__/local-preview/g' src/ui.html > $(PREVIEW_DIR)/index.html
 	for file in $(I18N_FILES); do sed -i '/^"__I18N_DICTIONARIES__";$$/r '"$$file" $(PREVIEW_DIR)/index.html; done
 	sed -i '/^"__I18N_DICTIONARIES__";$$/d' $(PREVIEW_DIR)/index.html

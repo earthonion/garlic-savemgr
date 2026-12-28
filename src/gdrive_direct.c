@@ -21,6 +21,8 @@
 #include "bearssl.h"
 #include "gdrive_direct.h"
 #include "gdrive_trust_anchors.h"
+#include "garlicsaves_trust_anchors.h"
+#include "garlicsaves.h"
 
 #define GD_OAUTH_HOST "oauth2.googleapis.com"
 #define GD_API_HOST "www.googleapis.com"
@@ -30,6 +32,7 @@
 
 typedef struct {
     int fd;
+    char tls_error[96];
     br_ssl_client_context sc;
     br_x509_minimal_context xc;
     br_sslio_context io;
@@ -80,7 +83,10 @@ static gd_tls_t *gd_tls_open(const char *host, char *err, size_t err_sz) {
     setsockopt(t->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(t->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-    br_ssl_client_init_full(&t->sc, &t->xc, GDRIVE_TAs, GDRIVE_TAs_NUM);
+    if (!strcmp(host, GS_HOST) || !strcmp(host, GS_STORE))
+        br_ssl_client_init_full(&t->sc, &t->xc, GS_TAs, GS_TAs_NUM);
+    else
+        br_ssl_client_init_full(&t->sc, &t->xc, GDRIVE_TAs, GDRIVE_TAs_NUM);
     br_ssl_engine_set_buffer(&t->sc.eng, t->iobuf, sizeof(t->iobuf), 1);
 
     /* The payload has no /dev/urandom; seed the engine explicitly. */
@@ -107,7 +113,6 @@ static int gd_tls_flush(gd_tls_t *t) {
 }
 
 static const char *gd_tls_errstr(gd_tls_t *t) {
-    static char buf[96];
     int e = br_ssl_engine_last_error(&t->sc.eng);
     switch (e) {
     case BR_ERR_X509_EXPIRED:
@@ -119,8 +124,8 @@ static const char *gd_tls_errstr(gd_tls_t *t) {
     case BR_ERR_OK:
         return "connection closed";
     default:
-        snprintf(buf, sizeof(buf), "TLS error %d", e);
-        return buf;
+        snprintf(t->tls_error, sizeof(t->tls_error), "TLS error %d", e);
+        return t->tls_error;
     }
 }
 
@@ -146,7 +151,8 @@ static int gd_header_value(const char *hdrs, const char *name, char *out, size_t
 }
 
 /* Read one HTTP/1.1 response. Handles Content-Length, chunked and close-delimited bodies. */
-static int gd_read_response(gd_tls_t *t, gd_resp_t *resp, char *err, size_t err_sz) {
+static int gd_read_response(gd_tls_t *t, gd_resp_t *resp, size_t limit, int stream_fd,
+                            char *err, size_t err_sz) {
     memset(resp, 0, sizeof(*resp));
     char hdr[8192];
     size_t hl = 0;
@@ -161,7 +167,7 @@ static int gd_read_response(gd_tls_t *t, gd_resp_t *resp, char *err, size_t err_
         if (hl >= 4 && memcmp(hdr + hl - 4, "\r\n\r\n", 4) == 0) break;
     }
     hdr[hl] = 0;
-    if (strncmp(hdr, "HTTP/1.", 7) != 0 || hl < 12) {
+    if (strncmp(hdr, "HTTP/1.", 7) != 0 || hl < 12 || !strstr(hdr, "\r\n\r\n")) {
         snprintf(err, err_sz, "Invalid HTTP response");
         return -1;
     }
@@ -178,7 +184,41 @@ static int gd_read_response(gd_tls_t *t, gd_resp_t *resp, char *err, size_t err_
         strcasestr(val, "chunked"))
         chunked = 1;
 
-    resp->body = malloc(GD_RESP_MAX + 1);
+    if (stream_fd >= 0) {
+        if (resp->status != 200 || chunked || content_len <= 0 || (uint64_t)content_len > GS_RESTORE_LIMIT) {
+            snprintf(err, err_sz, "Download unavailable or too large for browser import");
+            return -1;
+        }
+        char headers[256];
+        int n = snprintf(headers, sizeof(headers),
+            "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: %ld\r\n"
+            "Cache-Control: no-store\r\nConnection: close\r\n\r\n", content_len);
+        if (gd_sock_write(&stream_fd, (unsigned char *)headers, n) != n) goto broken_stream;
+        unsigned char buf[16384];
+        while (content_len > 0) {
+            size_t want = content_len > (long)sizeof(buf) ? sizeof(buf) : (size_t)content_len;
+            int got = br_sslio_read(&t->io, buf, want);
+            if (got <= 0) goto broken_stream;
+            for (int off = 0; off < got;) {
+                int written = gd_sock_write(&stream_fd, buf + off, (size_t)(got - off));
+                if (written <= 0) goto broken_stream;
+                off += written;
+            }
+            content_len -= got;
+        }
+        return 0;
+broken_stream:
+        /* The response has started. A short body must fail the browser download. */
+        shutdown(stream_fd, SHUT_WR);
+        return -1;
+    }
+
+    if (content_len > (long)limit) {
+        snprintf(err, err_sz, "HTTPS response exceeds limit");
+        return -1;
+    }
+    size_t cap = content_len >= 0 ? (size_t)content_len : limit;
+    resp->body = malloc(cap + 1);
     if (!resp->body) { snprintf(err, err_sz, "out of memory"); return -1; }
     size_t bl = 0;
 
@@ -188,52 +228,39 @@ static int gd_read_response(gd_tls_t *t, gd_resp_t *resp, char *err, size_t err_
             size_t ll = 0;
             unsigned char c;
             while (ll + 1 < sizeof(line)) {
-                if (br_sslio_read(&t->io, &c, 1) != 1) goto done;
+                if (br_sslio_read(&t->io, &c, 1) != 1) goto bad_body;
                 if (c == '\n') break;
                 if (c != '\r') line[ll++] = (char)c;
             }
             line[ll] = 0;
-            long n = strtol(line, NULL, 16);
-            if (n <= 0) break;
-            while (n > 0) {
-                unsigned char tmp[1024];
-                size_t want = n > (long)sizeof(tmp) ? sizeof(tmp) : (size_t)n;
-                int r = br_sslio_read(&t->io, tmp, want);
-                if (r <= 0) goto done;
-                size_t keep = (bl + (size_t)r > GD_RESP_MAX) ? GD_RESP_MAX - bl : (size_t)r;
-                memcpy(resp->body + bl, tmp, keep);
-                bl += keep;
-                n -= r;
-            }
+            char *end;
+            unsigned long n = strtoul(line, &end, 16);
+            if (end == line || (*end && *end != ';') || n > cap - bl) goto bad_body;
+            if (!n) break;
+            if (br_sslio_read_all(&t->io, resp->body + bl, n) != 0) goto bad_body;
+            bl += n;
             unsigned char crlf[2];
-            if (br_sslio_read_all(&t->io, crlf, 2) != 0) goto done;
+            if (br_sslio_read_all(&t->io, crlf, 2) != 0 || memcmp(crlf, "\r\n", 2)) goto bad_body;
         }
     } else if (content_len >= 0) {
-        long left = content_len;
-        while (left > 0) {
-            unsigned char tmp[1024];
-            size_t want = left > (long)sizeof(tmp) ? sizeof(tmp) : (size_t)left;
-            int r = br_sslio_read(&t->io, tmp, want);
-            if (r <= 0) break;
-            size_t keep = (bl + (size_t)r > GD_RESP_MAX) ? GD_RESP_MAX - bl : (size_t)r;
-            memcpy(resp->body + bl, tmp, keep);
-            bl += keep;
-            left -= r;
-        }
+        if (br_sslio_read_all(&t->io, resp->body, cap) != 0) goto bad_body;
+        bl = cap;
     } else {
-        for (;;) {
-            unsigned char tmp[1024];
-            int r = br_sslio_read(&t->io, tmp, sizeof(tmp));
-            if (r <= 0) break;
-            size_t keep = (bl + (size_t)r > GD_RESP_MAX) ? GD_RESP_MAX - bl : (size_t)r;
-            memcpy(resp->body + bl, tmp, keep);
-            bl += keep;
+        while (bl < cap) {
+            int n = br_sslio_read(&t->io, resp->body + bl, cap - bl);
+            if (n <= 0) break;
+            bl += n;
         }
+        if (bl == cap) goto bad_body;
     }
-done:
     resp->body[bl] = 0;
     resp->body_len = bl;
     return 0;
+bad_body:
+    free(resp->body);
+    resp->body = NULL;
+    snprintf(err, err_sz, "Incomplete or oversized HTTPS response");
+    return -1;
 }
 
 static void gd_resp_free(gd_resp_t *resp) {
@@ -245,9 +272,14 @@ static void gd_resp_free(gd_resp_t *resp) {
 static int gd_request(const char *host, const char *method, const char *path,
                       const char *extra_headers, const char *body, size_t body_len,
                       FILE *file, uint64_t file_len, gdrive_progress_cb progress, void *user,
-                      gd_resp_t *resp, char *err, size_t err_sz) {
+                      gd_resp_t *resp, int stream_fd, char *err, size_t err_sz) {
     gd_tls_t *t = gd_tls_open(host, err, err_sz);
     if (!t) return -1;
+    if (!strcmp(host, GS_HOST) || !strcmp(host, GS_STORE)) {
+        struct timeval timeout = { .tv_sec = 45 };
+        setsockopt(t->fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        setsockopt(t->fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    }
 
     uint64_t clen = file ? file_len : (uint64_t)body_len;
     size_t hsz = strlen(method) + strlen(path) + strlen(host) +
@@ -265,6 +297,7 @@ static int gd_request(const char *host, const char *method, const char *path,
                      method, path, host, (unsigned long long)clen,
                      extra_headers ? extra_headers : "");
     int rc = gd_tls_write_all(t, req, (size_t)n);
+    if (!strcmp(host, GS_HOST) || !strcmp(host, GS_STORE)) memset(req, 0, hsz);
     free(req);
     if (rc == 0 && body && body_len) rc = gd_tls_write_all(t, body, body_len);
 
@@ -273,7 +306,8 @@ static int gd_request(const char *host, const char *method, const char *path,
         uint64_t sent = 0;
         if (!buf) rc = -1;
         while (rc == 0 && sent < file_len) {
-            size_t r = fread(buf, 1, GD_CHUNK, file);
+            size_t remaining = (file_len - sent < GD_CHUNK) ? (size_t)(file_len - sent) : GD_CHUNK;
+            size_t r = fread(buf, 1, remaining, file);
             if (r == 0) { rc = -2; break; }
             if (gd_tls_write_all(t, buf, r) != 0) { rc = -1; break; }
             sent += r;
@@ -297,7 +331,8 @@ static int gd_request(const char *host, const char *method, const char *path,
         gd_tls_close(t);
         return -1;
     }
-    rc = gd_read_response(t, resp, err, err_sz);
+    rc = gd_read_response(t, resp, !strcmp(host, GS_HOST) ? 2 * 1024 * 1024 : GD_RESP_MAX,
+                          stream_fd, err, err_sz);
     gd_tls_close(t);
     return rc;
 }
@@ -394,7 +429,7 @@ static int gd_get_access_token(const gdrive_direct_creds_t *c, char *tok, size_t
     gd_resp_t resp;
     int rc = gd_request(GD_OAUTH_HOST, "POST", "/token",
                         "Content-Type: application/x-www-form-urlencoded\r\n",
-                        body, (size_t)bl, NULL, 0, NULL, NULL, &resp, err, err_sz);
+                        body, (size_t)bl, NULL, 0, NULL, NULL, &resp, -1, err, err_sz);
     /* body holds the client secret and refresh token: wipe before freeing. */
     memset(body, 0, bsz);
     free(body);
@@ -442,7 +477,7 @@ int gdrive_direct_test(const gdrive_direct_creds_t *creds, char *info, size_t in
 
     gd_resp_t resp;
     int rc = gd_request(GD_API_HOST, "GET", path, hdrs, NULL, 0, NULL, 0, NULL, NULL,
-                        &resp, err, err_sz);
+                        &resp, -1, err, err_sz);
     memset(hdrs, 0, sizeof(hdrs));
     if (rc != 0) return -1;
     if (resp.status != 200) {
@@ -504,7 +539,7 @@ int gdrive_direct_upload(const gdrive_direct_creds_t *creds, const char *local_p
     gd_resp_t resp;
     int rc = gd_request(GD_API_HOST, "POST",
                         "/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true",
-                        hdrs, meta, (size_t)ml, NULL, 0, NULL, NULL, &resp, err, err_sz);
+                        hdrs, meta, (size_t)ml, NULL, 0, NULL, NULL, &resp, -1, err, err_sz);
     if (rc != 0) goto out;
     if (resp.status != 200 || !resp.location[0]) {
         char sum[200];
@@ -536,7 +571,7 @@ int gdrive_direct_upload(const gdrive_direct_creds_t *creds, const char *local_p
              "Content-Type: application/zip\r\n",
              tok);
     rc = gd_request(up_host, "PUT", up_path, hdrs, NULL, 0, f, size, progress, user,
-                    &resp, err, err_sz);
+                    &resp, -1, err, err_sz);
     fclose(f);
     if (rc != 0) goto out;
     if (resp.status != 200 && resp.status != 201) {
@@ -554,4 +589,26 @@ out:
     memset(tok, 0, sizeof(tok));
     memset(hdrs, 0, sizeof(hdrs));
     return rc;
+}
+
+/* The signed object-store URL never receives the account credential. */
+int gs_https(const char *host, const char *method, const char *path, const char *proof,
+             const char *json, FILE *file, uint64_t length, gdrive_progress_cb progress,
+             void *ctx, int stream_fd, char **reply, char *err, size_t err_sz) {
+    char headers[160] = {0};
+    if (reply) *reply = NULL;
+    if (!strcmp(host, GS_HOST)) {
+        if (proof) snprintf(headers, sizeof(headers), "X-Garlic-Backup: %s\r\n", proof);
+        if (json) strcat(headers, "Content-Type: application/json\r\n");
+    } else if (strcmp(host, GS_STORE) || proof || json) {
+        snprintf(err, err_sz, "Invalid backup destination");
+        return -1;
+    }
+    gd_resp_t resp;
+    int rc = gd_request(host, method, path, headers, json, json ? strlen(json) : 0,
+                        file, length, progress, ctx, &resp, stream_fd, err, err_sz);
+    if (rc < 0) return -1;
+    if (reply) *reply = resp.body;
+    else gd_resp_free(&resp);
+    return resp.status;
 }

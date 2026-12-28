@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="aura" cx="32" cy="34" r="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff8dc" stop-opacity="0.6"/>
+      <stop offset="50%" stop-color="#ffd700" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#ffd700" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bulb" cx="32" cy="38" r="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#faf5eb"/>
+      <stop offset="60%" stop-color="#ede4d3"/>
+      <stop offset="100%" stop-color="#d4c4a8"/>
+    </radialGradient>
+    <radialGradient id="shine" cx="26" cy="30" r="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="eg" cx="0.35" cy="0.35" r="0.5">
+      <stop offset="0%" stop-color="#fffde0"/>
+      <stop offset="50%" stop-color="#ffc800"/>
+      <stop offset="100%" stop-color="#b8860b"/>
+    </radialGradient>
+    <filter id="hglow">
+      <feGaussianBlur stdDeviation="1.2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="eglow">
+      <feGaussianBlur stdDeviation="0.8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- Soft golden aura -->
+  <circle cx="32" cy="34" r="30" fill="url(#aura)"/>
+
+  <!-- Halo -->
+  <ellipse cx="32" cy="14" rx="12" ry="3.5" fill="none" stroke="#ffd700" stroke-width="2.2" opacity="0.85" filter="url(#hglow)"/>
+  <ellipse cx="32" cy="14" rx="12" ry="3.5" fill="none" stroke="#fff4a0" stroke-width="0.8" opacity="0.6"/>
+
+  <!-- Garlic body — fat teardrop -->
+  <path d="M32 56 C24 56 16 50 15 42 C14 34 17 24 23 21 C24.5 20.2 26 20.5 27 21.5
+           C28 18.5 29.5 17 32 17 C34.5 17 36 18.5 37 21.5
+           C38 20.5 39.5 20.2 41 21 C47 24 50 34 49 42 C48 50 40 56 32 56Z"
+        fill="url(#bulb)" stroke="#c0ad8e" stroke-width="0.8"/>
+
+  <!-- Clove lines -->
+  <path d="M27 22 C27.5 30 27.5 42 28.5 54" fill="none" stroke="#c8b898" stroke-width="0.9" opacity="0.5"/>
+  <path d="M37 22 C36.5 30 36.5 42 35.5 54" fill="none" stroke="#c8b898" stroke-width="0.9" opacity="0.5"/>
+  <path d="M32 17.5 C32 26 32 40 32 56" fill="none" stroke="#c8b898" stroke-width="0.7" opacity="0.35"/>
+  <path d="M20 27 C21 34 22 44 24 53" fill="none" stroke="#c8b898" stroke-width="0.6" opacity="0.3"/>
+  <path d="M44 27 C43 34 42 44 40 53" fill="none" stroke="#c8b898" stroke-width="0.6" opacity="0.3"/>
+
+  <!-- Papery highlight -->
+  <path d="M32 56 C24 56 16 50 15 42 C14 34 17 24 23 21 C24.5 20.2 26 20.5 27 21.5
+           C28 18.5 29.5 17 32 17 C34.5 17 36 18.5 37 21.5
+           C38 20.5 39.5 20.2 41 21 C47 24 50 34 49 42 C48 50 40 56 32 56Z"
+        fill="url(#shine)"/>
+
+  <!-- Root tuft -->
+  <ellipse cx="32" cy="56.5" rx="4" ry="1.2" fill="#bfad8e" opacity="0.5"/>
+  <g stroke="#a09078" stroke-width="0.6" opacity="0.45" stroke-linecap="round" fill="none">
+    <path d="M29.5 57 C29 59 28.5 61 28 62"/>
+    <path d="M32 57 C32 59 32 61 32 63"/>
+    <path d="M34.5 57 C35 59 35.5 61 36 62"/>
+  </g>
+
+  <!-- Green sprout — two leaves -->
+  <path d="M32 17 C31.5 13 30 9 28 5 C27 3 25.5 1 24.5 0" fill="none" stroke="#5a8040" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M32 17 C33 13 34.5 9 37 5 C38 3 39.5 1.5 40 0.5" fill="none" stroke="#6a9050" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M32 16 C31.2 12 30.2 8 29 4" fill="none" stroke="#7aaa60" stroke-width="0.8" opacity="0.4" stroke-linecap="round"/>
+
+  <!-- Eyes — golden, half-lidded, serene -->
+  <ellipse cx="26.5" cy="35" rx="2.3" ry="2.3" fill="url(#eg)" filter="url(#eglow)" opacity="0.85"/>
+  <ellipse cx="37.5" cy="35" rx="2.3" ry="2.3" fill="url(#eg)" filter="url(#eglow)" opacity="0.85"/>
+  <!-- Tiny dark pupils — looking slightly upward -->
+  <circle cx="26.5" cy="34.5" r="0.7" fill="#5a4820" opacity="0.7"/>
+  <circle cx="37.5" cy="34.5" r="0.7" fill="#5a4820" opacity="0.7"/>
+  <!-- Heavy peaceful lids drooping from above -->
+  <path d="M23.5 33.5 Q26.5 32 29.5 33.5" fill="#ede4d3" stroke="#c0ad8e" stroke-width="0.5"/>
+  <path d="M34.5 33.5 Q37.5 32 40.5 33.5" fill="#ede4d3" stroke="#c0ad8e" stroke-width="0.5"/>
+
+  <!-- Blissful closed smile -->
+  <path d="M27 44 C29.5 46.5 34.5 46.5 37 44" fill="none" stroke="#8a7560" stroke-width="1.1" stroke-linecap="round"/>
+  <!-- Rosy cheeks -->
+  <circle cx="24" cy="40" r="2.5" fill="#e8a0a0" opacity="0.2"/>
+  <circle cx="40" cy="40" r="2.5" fill="#e8a0a0" opacity="0.2"/>
+
+  <!-- Subtle light rays from sprout tip -->
+  <g stroke="#ffd700" stroke-width="0.7" opacity="0.3" stroke-linecap="round">
+    <line x1="24" y1="0" x2="22" y2="-2"/>
+    <line x1="28" y1="2" x2="25" y2="-1"/>
+    <line x1="40" y1="0.5" x2="43" y2="-2"/>
+    <line x1="37" y1="2.5" x2="40" y2="-0.5"/>
+    <line x1="32" y1="1" x2="32" y2="-2"/>
+  </g>
+</svg>

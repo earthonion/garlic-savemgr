@@ -523,7 +523,11 @@ test('title backup, export, dump and delete actions use the selected console use
     '/api/export_title': zipCall,
     '/api/export_title_dec': zipCall,
     '/api/delete_title': (route, url) => capture(route, url, { ok: true, deleted: 1 }),
-    '/api/cloud/upload_title': (route, url) => capture(route, url, { ok: true }),
+    '/api/cloud/upload_title': (route, url) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-garlic-local']).toBe('1');
+      return capture(route, url, { ok: true });
+    },
   });
   await page.evaluate(() => {
     users = [{ id: '18c60ea3', name: 'user1' }, { id: 'aabbccdd', name: 'user2' }];
@@ -640,4 +644,86 @@ test('USB saves show source profile labels and import all stays within one profi
     { idx: '2', uid: 'aabbccdd' },
     { idx: '0', uid: 'aabbccdd' },
   ]);
+});
+
+test('GarlicSaves connects with a public code and saves the destination for PS5 backups', async ({ page }) => {
+  let linked = false;
+  let saved;
+  const device = '/api/cloud/garlicsaves/';
+  await openApp(page, {
+    '/api/settings/cloud': route => {
+      if (route.request().method() === 'POST') {
+        saved = route.request().postDataJSON();
+        return json(route, {ok: true});
+      }
+      return json(route, {config: {backup_targets: {ftp: {enabled: false}}, ftp: {}, google_drive: {}}});
+    },
+    [device + 'list']: (route, url) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().headers()['x-garlic-local']).toBe('1');
+      expect(url.searchParams.get('uid')).toBe('18c60ea3');
+      return json(route, linked ? {write: true, quota: 25000000000, used: 0, backups: []} : {connected: false});
+    },
+    [device + 'connect']: route => json(route, {code: 'ABCD-EFGH'}),
+    [device + 'poll']: route => {
+      linked = true;
+      return json(route, {connected: true});
+    },
+  });
+  await page.locator('nav .tab[data-tab="settings"]').click();
+  await page.locator('#setTargetGarlicSaves').check();
+  await expect(page.locator('#garlicStatus')).toContainText('Connect this PS5 user');
+  await page.locator('#garlicConnect').click();
+  await expect(page.locator('#garlicStatus a')).toHaveAttribute('href', 'https://garlicsaves.com/device?code=ABCD-EFGH');
+  await expect(page.locator('#garlicStatus')).toContainText('Connected');
+  await expect(page.locator('#setEnabled')).toBeChecked();
+  await page.getByRole('button', {name: 'Save Settings', exact: true}).click();
+  await expect.poll(() => saved?.backup_targets.garlicsaves.enabled).toBe(true);
+  expect(await page.evaluate(cfg => hasPs5BackupTargets(cfg), saved)).toBe(true);
+});
+
+test('GarlicSaves restores only the selected slot after confirmation', async ({ page }) => {
+  const imported = [];
+  const archive = storedZip([
+    ['PPSA38500/sdimg_first', Buffer.alloc(128, 2)],
+    ['PPSA38500/sdimg_other', Buffer.alloc(256, 2)],
+  ]);
+  await openApp(page, {
+    '/api/cloud/garlicsaves/list': route => json(route, {backups: [{
+      id: 'a'.repeat(32), title_id: 'PPSA38500', state: 'ready', name: 'test.zip',
+      created_at: '2026-12-25', size_bytes: archive.length,
+    }]}),
+    '/api/cloud/garlicsaves/download': route => route.fulfill({contentType: 'application/zip', body: archive}),
+    '/api/import_encrypted': route => {
+      imported.push(route.request().postDataBuffer().length);
+      return json(route, {ok: true, title_id: 'PPSA38500', dir_name: 'other', match: true, exists: false});
+    },
+    '/api/import_finish': route => json(route, {ok: true, title_id: 'PPSA38500', dir_name: 'other'}),
+  });
+  await page.locator('nav .tab[data-tab="import"]').click();
+  await page.getByText('Restore from GarlicSaves').click();
+  await page.getByText('Choose slots').click();
+  await expect(page.getByText('Restore selected')).toBeDisabled();
+  await page.getByLabel('sdimg_other').check();
+  await page.getByText('Restore selected').click();
+  await expect(page.locator('#confirmModal')).toContainText('test-user');
+  expect(imported).toHaveLength(0);
+  await page.locator('#cmYes').click();
+  await expect.poll(() => imported).toEqual([256]);
+});
+
+test('GarlicSaves validates PS4 pairs and rejects unmatched or mixed-title backups', async ({ page }) => {
+  await openApp(page);
+  const image = ['CUSA12345/sdimg_slot', Buffer.alloc(128, 1)];
+  const key = ['CUSA12345/slot.bin', Buffer.alloc(96)];
+  const check = entries => page.evaluate(async zip => {
+    try {
+      const slots = await garlicSlots(new Blob([new Uint8Array(zip)]), 'CUSA12345');
+      return slots.map(s => [s.imgFile.name, s.binFile.name]);
+    } catch { return false; }
+  }, Array.from(storedZip(entries)));
+  expect(await check([image, key])).toEqual([['sdimg_slot', 'slot.bin']]);
+  expect(await check([image])).toBe(false);
+  expect(await check([image, key, ['CUSA12345/extra.bin', Buffer.alloc(96)]])).toBe(false);
+  expect(await check([image, key, ['PPSA38500/sdimg_other', Buffer.alloc(128, 2)]])).toBe(false);
 });

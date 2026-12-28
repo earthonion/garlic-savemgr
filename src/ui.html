@@ -3,27 +3,47 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>GarlicMgr</title>
+  <title>GarlicSaveMgr</title>
+  <link rel="icon" href="branding/favicon.svg">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box }
 
+    @font-face {
+      font-family: 'Fira Code';
+      src: url('branding/fira.woff2') format('woff2');
+      font-weight: 400 700;
+      font-display: swap;
+    }
+
     :root {
-      --bg: #06060e; --s1: #0c0c1a; --bd: #1a1a35;
-      --ac: #0070ff; --ac2: #00bbff; --gl: rgba(0,112,255,.15);
-      --tx: #d0d0e4; --dm: #505068;
-      --ok: #00dd77; --er: #ff2244; --lb: #040408;
+      color-scheme: dark;
+      --bg: #07090e; --s1: #0c0f16; --s2: #12161f; --s3: #1a1f2b;
+      --bd: rgba(255,255,255,.08);
+      --ac: #6366f1; --light: #818cf8; --ac2: #22d3ee; --gl: rgba(99,102,241,.12);
+      --tx: #e2e5eb; --dm: #9ca3af;
+      --ok: #34d399; --er: #fb7185; --lb: #090c12;
     }
 
     body {
-      font-family: -apple-system, system-ui, sans-serif;
-      background: radial-gradient(ellipse at 10% 40%, #0c1424, var(--bg) 65%);
-      color: var(--tx); height: 100vh;
+      font-family: 'Fira Code', 'JetBrains Mono', monospace;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99,102,241,.07), transparent 70%),
+        linear-gradient(rgba(255,255,255,.015) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.015) 1px, transparent 1px), var(--bg);
+      background-size: 100% 100%, 48px 48px, 48px 48px;
+      color: var(--tx); height: 100vh; height: 100dvh;
       display: flex; flex-direction: column; overflow: hidden;
+      font-size: 13px; line-height: 1.55;
     }
+
+    button, input, select, textarea { font-family: inherit; accent-color: var(--ac) }
+    :focus-visible { outline: 2px solid var(--ac2); outline-offset: 3px }
+    a { color: #a5b4fc }
+    button:disabled { cursor: not-allowed }
+    ::-webkit-scrollbar-thumb { background: var(--s3); border-radius: 3px }
 
     ::-webkit-scrollbar { width: 5px }
     ::-webkit-scrollbar-track { background: transparent }
-    ::-webkit-scrollbar-thumb { background: var(--bd); border-radius: 3px }
 
     .online-page { padding: 28px; width: 100%; max-width: 1240px; margin: 0 auto }
     .online-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px }
@@ -34,35 +54,35 @@
     #online-status { font-size: 12px; line-height: 1.6; margin-bottom: 12px; color: var(--ac2) }
     #online-list { display: flex; flex-direction: column; gap: 18px }
     .online-row { border: 1px solid var(--bd); border-radius: 14px; background: var(--s1); overflow: hidden; flex-shrink: 0 }
-    .online-card-header { display: flex; align-items: center; gap: 16px; padding: 18px 20px; background: linear-gradient(110deg, rgba(0,112,255,.07), transparent); border-bottom: 1px solid var(--bd) }
+    .online-card-header { display: flex; align-items: center; gap: 16px; padding: 18px 20px; background: linear-gradient(110deg, var(--gl), transparent); border-bottom: 1px solid var(--bd) }
     .online-icon { position: relative; flex-shrink: 0; width: 86px; height: 64px; border: 1px solid var(--bd); border-radius: 8px; overflow: hidden; background: var(--bd); display: grid; place-items: center }
     .online-icon img { position: absolute; width: 100%; height: 100%; object-fit: contain; background: var(--s1) }
     .online-icon img[hidden] { display: none }
     .online-icon span { font-size: 12px; color: var(--tx) }
     .online-game { flex: 1; min-width: 0 }
     .online-game strong { display: block; font-size: 15px; line-height: 1.5; margin-bottom: 7px; overflow-wrap: anywhere }
-    .online-badge { display: inline-block; font-size: 10px; font-weight: 700; background: #123b69; color: #98d5ff; padding: 3px 7px; border-radius: 5px; vertical-align: middle }
-    .online-save-count { font-size: 11px; color: #8d9cb5; white-space: nowrap }
+    .online-badge { display: inline-block; font-size: 10px; font-weight: 700; background: var(--gl); color: #a5b4fc; padding: 3px 7px; border-radius: 5px; vertical-align: middle }
+    .online-save-count { font-size: 11px; color: var(--dm); white-space: nowrap }
     .online-save { display: flex; align-items: center; gap: 16px; padding: 18px 20px }
     .online-save + .online-save { border-top: 1px solid var(--bd) }
-    .online-save:hover { background: rgba(0,112,255,.035) }
-    .online-save-number { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border: 1px solid var(--bd); border-radius: 8px; font-size: 11px; color: #8d9cb5; font-variant-numeric: tabular-nums }
+    .online-save:hover { background: var(--gl) }
+    .online-save-number { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border: 1px solid var(--bd); border-radius: 8px; font-size: 11px; color: var(--dm); font-variant-numeric: tabular-nums }
     .online-descriptions p { flex: 1; min-width: 0; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere }
     .online-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0 }
     .online-actions button { white-space: nowrap }
-    .online-actions .bbtn { background: transparent; border: 1px solid #244978; color: #a6ceff }
-    .online-card-message { padding: 20px; font-size: 12px; color: #8d9cb5; display: flex; align-items: center; gap: 12px }
+    .online-actions .bbtn { background: transparent; border: 1px solid var(--bd); color: #a5b4fc }
+    .online-card-message { padding: 20px; font-size: 12px; color: var(--dm); display: flex; align-items: center; gap: 12px }
     .online-actions .bbtn, .online-descriptions > .bbtn { margin: 0 }
     .online-actions .bbtn:disabled { opacity: .35; cursor: default }
     .online-error { color: var(--er) }
     .online-empty { padding: 24px; text-align: center }
     .ct.import-stage { padding: 24px; align-items: center }
-    .import-stage .drop { margin: auto; flex-shrink: 0; width: 100%; max-width: 520px; padding: 32px; border: 1px solid var(--bd); border-radius: 16px; background: var(--s1); text-align: center }
+    .import-stage .drop { margin: auto; flex-shrink: 0; width: 100%; max-width: 520px; padding: 32px; border: 1px solid var(--bd); border-radius: 6px; background: var(--s1); text-align: center }
     .import-symbol { display: grid; place-items: center; width: 54px; height: 54px; margin: 0 auto 20px; border-radius: 50%; background: var(--gl); color: var(--ac2); font-size: 26px }
     .import-symbol.success { background: rgba(0,221,119,.1); color: var(--ok) }
     .import-symbol.error { background: rgba(255,34,68,.1); color: var(--er) }
     .import-stage h2 { font-size: 19px; margin-bottom: 12px; color: var(--tx) }
-    .import-detail { font-size: 13px; line-height: 1.9; color: #93a2ba; overflow-wrap: anywhere }
+    .import-detail { font-size: 13px; line-height: 1.9; color: var(--dm); overflow-wrap: anywhere }
     .import-detail strong { color: var(--tx) }
     .import-detail .online-badge { margin: 10px 4px }
     .import-result-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 24px }
@@ -79,45 +99,35 @@
 
     /* ── Nav ─────────────────────────────────────────── */
     nav {
-      height: 48px; background: var(--s1);
+      height: 56px; background: var(--s1);
       border-bottom: 1px solid var(--bd);
       display: flex; align-items: center;
       padding: 0 20px; gap: 6px;
       flex-shrink: 0; position: relative;
     }
-    nav::after {
-      content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 1px;
-      background: linear-gradient(90deg, transparent, var(--ac), transparent); opacity: .3;
-    }
-
     .logo {
-      font-size: 14px; font-weight: 800; letter-spacing: 3px;
-      text-transform: uppercase; margin-right: 20px;
-      background: linear-gradient(135deg, var(--ac), var(--ac2));
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+      display: flex; align-items: center; gap: 8px; white-space: nowrap;
+      font-size: 14px; font-weight: 700; letter-spacing: .12em;
+      color: var(--light); margin-right: 8px;
     }
+    .logo img { width: 30px; height: 30px }
 
     .tab {
       background: none; border: 1px solid transparent; color: var(--dm);
-      font-size: 11px; font-weight: 600; padding: 5px 14px;
-      cursor: pointer; border-radius: 16px; transition: all .2s;
-      letter-spacing: .5px; text-transform: uppercase;
+      font-size: 12px; font-weight: 500; padding: 7px 10px; white-space: nowrap;
+      cursor: pointer; border-radius: 6px; transition: background .2s, color .2s;
     }
-    .tab:hover { color: var(--tx); border-color: var(--bd) }
-    .tab.active {
-      color: #fff; background: var(--ac); border-color: var(--ac);
-      box-shadow: 0 0 12px var(--gl);
-    }
+    .tab:hover { color: var(--tx); background: var(--s2) }
+    .tab.active { color: #b9c1ff; background: var(--gl); border-color: rgba(99,102,241,.22) }
 
     .spacer { flex: 1 }
 
     .shut {
       background: none; border: 1px solid var(--er); color: var(--er);
-      padding: 5px 12px; border-radius: 16px; cursor: pointer;
-      font-size: 10px; font-weight: 700;
-      letter-spacing: .5px; text-transform: uppercase; transition: all .2s;
+      padding: 6px 10px; border-radius: 6px; cursor: pointer;
+      font-size: 11px; font-weight: 500; white-space: nowrap; transition: background .2s;
     }
-    .shut:hover { background: var(--er); color: #fff }
+    .shut:hover { background: rgba(244,63,94,.12) }
 
     /* ── Layout ──────────────────────────────────────── */
     .main { flex: 1; display: flex; overflow: hidden }
@@ -125,12 +135,12 @@
     .main.full .right { border-left: none }
 
     .left {
-      width: 300px; min-width: 220px; display: flex; flex-direction: column;
+      width: 320px; min-width: 220px; display: flex; flex-direction: column;
       border-right: 1px solid var(--bd); background: var(--s1);
     }
 
     .shdr {
-      padding: 10px 16px; font-size: 10px; font-weight: 700; color: var(--dm);
+      padding: 10px 16px; font-size: 11px; font-weight: 700; color: var(--dm);
       text-transform: uppercase; letter-spacing: 1.5px;
       border-bottom: 1px solid var(--bd); flex-shrink: 0;
     }
@@ -142,33 +152,33 @@
       font-size: 13px; font-weight: 700; padding: 3px 12px;
       cursor: pointer; letter-spacing: .5px; text-transform: uppercase; transition: all .2s;
     }
-    .ptab:first-of-type { border-radius: 10px 0 0 10px }
-    .ptab:last-of-type { border-radius: 0 10px 10px 0 }
+    .ptab:first-of-type { border-radius: 6px 0 0 6px }
+    .ptab:last-of-type { border-radius: 0 6px 6px 0 }
     .ptab.active { color: #fff; background: var(--ac); border-color: var(--ac) }
     .ptab:hover:not(.active) { color: var(--tx) }
 
     /* ── Save list ───────────────────────────────────── */
-    .svs { flex: 1; overflow-y: auto }
+    .svs { flex: 1; overflow-y: auto; padding: 8px }
 
     .sv {
-      padding: 10px 14px; border-bottom: 1px solid rgba(26,26,53,.5);
-      cursor: pointer; transition: all .15s; border-left: 2px solid transparent;
+      padding: 12px; margin-bottom: 6px; background: var(--s2); border: 1px solid var(--bd); border-radius: 8px;
+      cursor: pointer; transition: all .15s; border-left: 3px solid transparent;
     }
-    .sv:hover { background: rgba(255,255,255,.02) }
+    .sv:hover { background: var(--s3) }
     .sv.sel {
-      background: rgba(0,112,255,.08); border-left-color: var(--ac);
+      background: var(--gl); border-left-color: var(--ac);
       box-shadow: inset 3px 0 8px -3px var(--gl);
     }
-    .sv .tid { font-size: 12px; font-weight: 600; color: var(--tx); letter-spacing: .3px }
+    .sv .tid { font-size: 13px; font-weight: 600; color: var(--tx); overflow-wrap: anywhere }
     .sv .sn {
-      font-size: 11px; color: var(--dm); margin-top: 2px;
+      font-size: 12px; color: var(--dm); margin-top: 3px;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .badge { display:inline-block; font-size:9px; font-weight:700; padding:1px 5px; border-radius:3px; float:right; margin-left:6px }
-    .badge-ps4 { background:#1e6fbf; color:#fff }
-    .badge-ps5 { background:#1a8a3f; color:#fff }
+    .badge-ps4 { background:var(--gl); color:#a5b4fc }
+    .badge-ps5 { background:rgba(34,211,238,.08); color:var(--ac2) }
     .badge-bu { background:#c89b00; color:#000 }
-    .badge-usb { background:#8b5cf6; color:#fff }
+    .badge-usb { background:rgba(167,139,250,.12); color:#c4b5fd }
 
     .bulk-bar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
@@ -180,15 +190,17 @@
       font-size: 10px; font-weight: 700; color: var(--dm);
       text-transform: uppercase; letter-spacing: .4px; cursor: pointer;
     }
-    .bulk-bar .bulk-count { font-size: 10px; color: var(--dm); min-width: 72px }
+    .bulk-bar .bulk-count { font-size: 11px; color: var(--dm); margin-right: auto }
+    .bulk-actions { display: flex; width: 100%; gap: 6px; flex-wrap: wrap }
+    .bulk-actions .bulk-btn { flex: 1 }
     .bulk-bar .bulk-btn {
-      background: var(--bd); border: none; color: var(--tx);
-      font-size: 9px; font-weight: 700; padding: 5px 8px; border-radius: 10px;
-      cursor: pointer; letter-spacing: .3px; text-transform: uppercase;
+      background: var(--s3); border: 1px solid var(--bd); color: var(--tx);
+      font-size: 11px; font-weight: 500; padding: 6px 9px; border-radius: 6px;
+      cursor: pointer; letter-spacing: 0;
     }
     .bulk-bar .bulk-btn:hover:not(:disabled) { background: var(--gl); color: #fff }
     .bulk-bar .bulk-btn:disabled { opacity: .35; cursor: default }
-    .bulk-bar .bulk-btn.grn { background: rgba(0,180,90,.25); color: #6f6 }
+    .bulk-bar .bulk-btn.grn { background: var(--gl); color: #b9c1ff }
     .sv .bulk-cb {
       margin: 0 8px 0 0; accent-color: var(--ac); width: 14px; height: 14px;
       vertical-align: middle; flex-shrink: 0;
@@ -199,50 +211,55 @@
     /* ── Right panel ─────────────────────────────────── */
     .right { flex: 1; display: flex; flex-direction: column; overflow: hidden }
 
+    .tb:empty { display: none }
     .tb {
       padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
       border-bottom: 1px solid var(--bd); background: var(--s1);
       flex-shrink: 0; min-height: 40px;
     }
 
-    .btn {
+    .btn, .bbtn {
       background: var(--ac); color: #fff; border: none;
-      padding: 6px 16px; border-radius: 16px; cursor: pointer;
-      font-size: 11px; font-weight: 700; letter-spacing: .4px;
-      text-transform: uppercase; transition: all .2s;
+      padding: 8px 14px; border-radius: 6px; cursor: pointer;
+      font-size: 12px; font-weight: 500; line-height: 1.5;
+      transition: background .2s, box-shadow .2s;
     }
-    .btn:hover { box-shadow: 0 0 12px var(--gl); filter: brightness(1.1) }
-    .btn:disabled { opacity: .25; cursor: not-allowed; box-shadow: none; filter: none }
-    .btn.red { background: var(--er) }
-    .btn.grn { background: var(--ok); color: #000 }
+    .btn:hover:not(:disabled), .bbtn:hover:not(:disabled) { background: #5558db; box-shadow: 0 4px 16px rgba(99,102,241,.25) }
+    .btn:disabled, .bbtn:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; filter: none }
+    .btn.red, .btn.red:hover:not(:disabled) { background: #be2345 }
+    .btn.grn { background: var(--ac); color: #fff }
 
     /* ── Content area ────────────────────────────────── */
     .ct { flex: 1; overflow-y: auto; display: flex; flex-direction: column }
-    .ct.ctr { align-items: center; justify-content: center }
+    .ct.ctr { align-items: center; justify-content: safe center; padding: 20px 12px }
+    .ct.ctr > * { flex-shrink: 0 }
+    .ct > div:has(> #cloudSettings) { margin: 0 auto; flex-shrink: 0 }
+    .dest-card:has(> label > input:checked) { border-color: rgba(99,102,241,.5) !important }
+    .dest-card > label:hover { background: var(--gl) }
+    .dest-card { overflow: hidden }
+    #garlicStatus { color: var(--dm); overflow-wrap: anywhere }
+    #garlicRestore { color: var(--dm); overflow-wrap: anywhere }
 
     .drop {
-      border: 2px dashed var(--bd); border-radius: 12px;
+      background: var(--s2); border: 1px dashed rgba(255,255,255,.18); border-radius: 10px;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       padding: 32px 48px; transition: all .2s; gap: 10px;
-      max-width: 380px; width: 90%;
+      max-width: 560px; width: 95%;
     }
-    .drop.over { border-color: var(--ac); background: rgba(0,112,255,.06) }
+    .drop.over { border-color: var(--ac); background: var(--gl) }
 
     .dico { font-size: 32px; opacity: .5 }
-    .dlbl { color: var(--dm); font-size: 12px; text-align: center; line-height: 1.6 }
+    .dlbl { color: var(--tx); font-size: 14px; text-align: center; line-height: 1.6 }
     .dlbl b { color: var(--tx) }
 
-    .bbtn {
-      background: var(--ac); color: #fff; border: none;
-      padding: 8px 24px; border-radius: 16px; cursor: pointer;
-      font-size: 11px; font-weight: 700; letter-spacing: .4px;
-      text-transform: uppercase; transition: all .2s; margin-top: 4px;
-    }
-    .bbtn:hover { box-shadow: 0 0 12px var(--gl); filter: brightness(1.1) }
+    .bbtn { margin-top: 4px }
+    .drop .bbtn { min-width: 160px }
+    #dz .bbtn { width: 100%; max-width: 340px }
+    .drop .zipbtn { background: var(--s3); border: 1px solid var(--bd) }
 
     .dlnk {
       display: inline-block; padding: 10px 24px;
-      background: var(--ok); color: #000; border-radius: 16px;
+      background: var(--ok); color: #000; border-radius: 6px;
       text-decoration: none; font-weight: 700; font-size: 12px;
       letter-spacing: .4px; text-transform: uppercase;
       transition: all .2s; margin-top: 8px;
@@ -273,26 +290,24 @@
 
     /* ── Log panel ───────────────────────────────────── */
     .logw {
-      height: 150px; border-top: 1px solid var(--bd);
+      height: clamp(90px, 17vh, 155px); border-top: 1px solid var(--bd);
       display: flex; flex-direction: column;
       flex-shrink: 0; background: var(--lb); position: relative;
     }
-    .logw::before {
-      content: ''; position: absolute; inset: 0;
-      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,20,10,.04) 2px, rgba(0,20,10,.04) 4px);
-      pointer-events: none; z-index: 1;
-    }
-
     .log {
       flex: 1; overflow-y: auto; padding: 6px 14px;
-      font-family: 'SF Mono', Consolas, monospace; font-size: 11px; line-height: 1.7;
+      font-family: inherit; font-size: 11px; line-height: 1.7;
     }
 
-    .ll { color: #4a6a5a; animation: fadeIn .2s ease }
+    .ll { color: var(--dm); overflow-wrap: anywhere; animation: fadeIn .2s ease }
     .ll.err { color: var(--er) }
-    .ll.warn { color: #c89b00 }
+    .ll.warn { color: #fbbf24 }
     .ll.ok { color: var(--ok) }
-    .ll .t { opacity: .35; margin-right: 8px }
+    .ll .t { color: var(--light); margin-right: 8px }
+    @media (prefers-reduced-motion: reduce) {
+      .ll { animation: none }
+      button { transition: none !important }
+    }
 
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(2px) }
@@ -314,14 +329,14 @@
     .modal p { font-size: 12px; color: var(--dm); margin-bottom: 20px; word-break: break-all }
     .modal .btns { display: flex; gap: 8px; justify-content: flex-end }
     .modal .btns button {
-      padding: 8px 20px; border: none; border-radius: 16px;
+      padding: 8px 20px; border: none; border-radius: 6px;
       font-size: 11px; font-weight: 700; letter-spacing: .4px;
       text-transform: uppercase; cursor: pointer; transition: all .2s;
     }
-    .modal .mbtn-r { background: var(--er); color: #fff }
+    .modal .mbtn-r { background: #be2345; color: #fff }
     .modal .mbtn-r:hover { filter: brightness(1.2) }
-    .modal .mbtn-s { background: var(--bd); color: var(--tx) }
-    .modal .mbtn-s:hover { background: var(--dm) }
+    .modal .mbtn-s { background: var(--s3); color: var(--tx) }
+    .modal .mbtn-s:hover { background: var(--gl) }
 
     .sfo-panel { flex: 1; min-height: 0; overflow: auto; padding: 20px }
     .sfo-summary { display: flex; flex-wrap: wrap; gap: 18px 28px; padding: 20px; margin-bottom: 20px; background: var(--s1); border: 1px solid var(--bd); border-radius: 12px }
@@ -332,7 +347,7 @@
     .sfo-table { width: 100%; min-width: 600px; border-collapse: collapse; font-size: 12px }
     .sfo-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .7px; color: #8190aa; padding: 12px 14px; background: var(--s1) }
     .sfo-table td { padding: 12px 14px; border-top: 1px solid var(--bd); vertical-align: top; line-height: 1.7 }
-    .sfo-table tr:hover td { background: rgba(0,112,255,.035) }
+    .sfo-table tr:hover td { background: var(--gl) }
     .sfo-key { font-family: monospace; font-weight: 600; color: var(--ac2); white-space: nowrap }
     .sfo-value { font-family: monospace; overflow-wrap: anywhere; word-break: break-word; white-space: pre-wrap; min-width: 180px; max-width: 640px }
     .sfo-type { color: #8190aa; white-space: nowrap }
@@ -349,7 +364,7 @@
     .editor-bar .ebtn {
       background: none; border: 1px solid var(--bd); color: var(--dm);
       font-size: 11px; font-weight: 600; padding: 4px 14px;
-      cursor: pointer; border-radius: 12px; transition: all .2s;
+      cursor: pointer; border-radius: 6px; transition: all .2s;
       letter-spacing: .4px; text-transform: uppercase;
     }
     .editor-bar .ebtn:hover { color: var(--tx); border-color: var(--tx) }
@@ -361,7 +376,7 @@
     .editor-bar .esz { font-size: 11px; color: var(--dm); margin-left: auto }
 
     .hex-wrap {
-      flex: 1; overflow: auto; font-family: 'SF Mono', Consolas, monospace;
+      flex: 1; overflow: auto; font-family: inherit;
       font-size: 14px; line-height: 1.6; padding: 8px 0;
     }
     .hex-row {
@@ -392,7 +407,7 @@
     .text-wrap textarea, .text-wrap pre {
       position: absolute; inset: 0; width: 100%; height: 100%;
       margin: 0; padding: 12px 16px;
-      font-family: 'SF Mono', Consolas, monospace; font-size: 13px;
+      font-family: inherit; font-size: 13px;
       line-height: 1.6; tab-size: 4; white-space: pre-wrap; word-wrap: break-word;
       border: none; resize: none; outline: none;
       overflow: auto; -webkit-overflow-scrolling: touch;
@@ -429,7 +444,7 @@
       padding: 7px 14px; font-size: 12px; cursor: pointer;
       transition: background .1s;
     }
-    .ctx-menu div:hover { background: rgba(255,255,255,.05) }
+    .ctx-menu div:hover { background: var(--gl) }
     .ctx-menu .ctx-del { color: var(--er) }
 
     /* ── Options dropdown ────────────────────────────── */
@@ -459,7 +474,7 @@
     }
     .prog-text {
       font-size: 11px; color: var(--dm); margin-top: 6px;
-      font-family: 'SF Mono', Consolas, monospace;
+      font-family: inherit;
     }
 
     /* ── Hamburger button (mobile only) ─────────────── */
@@ -471,7 +486,7 @@
 
     /* ── Mobile menu overlay ────────────────────────── */
     .mob-menu {
-      display: none; position: fixed; top: 48px; left: 0; right: 0;
+      display: none; position: fixed; top: 56px; left: 0; right: 0; max-height: calc(100dvh - 56px); overflow-y: auto;
       background: var(--s1); border-bottom: 1px solid var(--bd);
       z-index: 50; flex-direction: column; padding: 8px 0;
       box-shadow: 0 8px 24px rgba(0,0,0,.5);
@@ -481,7 +496,7 @@
       border-radius: 0; padding: 12px 20px; text-align: left;
       font-size: 13px; border: none;
     }
-    .mob-menu .tab.active { border-radius: 0 }
+    .mob-menu .tab.active { border-radius: 0; border-left: 3px solid var(--ac) }
     .mob-menu .shut {
       margin: 8px 16px; text-align: center;
     }
@@ -496,10 +511,22 @@
     }
     .drawer-toggle:hover { color: var(--tx) }
 
-    /* ── Mobile ─────────────────────────────────────── */
-    @media (max-width: 768px) {
+    @media (max-width: 1140px) {
       .hamburger { display: block }
-      nav .tab, nav .shut { display: none }
+      nav .tab, nav .shut, nav .version { display: none }
+    }
+    @media (max-width: 768px) {
+      nav { padding: 0 12px; gap: 4px }
+      .logo { font-size: 12px; letter-spacing: .08em; margin: 0; gap: 4px }
+      .logo img { width: 25px; height: 25px }
+      .user-sel { min-width: 0; margin-left: auto; margin-right: 0 }
+      .user-btn { max-width: 32vw }
+      .user-dd { left: auto; right: 0 }
+      nav .spacer { display: none }
+      .ct.ctr { padding: 14px 10px }
+      .ct > div:has(> #cloudSettings) { padding: 12px !important }
+      .bulk-bar .bulk-btn { padding: 6px }
+      .mob-menu .tab { min-height: 44px }
 
       .main { flex-direction: column }
       .main .left {
@@ -535,11 +562,12 @@
     }
     .user-btn {
       background: none; border: 1px solid var(--bd); color: var(--tx);
-      font-size: 11px; font-weight: 600; padding: 4px 10px;
-      cursor: pointer; border-radius: 12px; transition: all .2s;
+      font-size: 11px; font-weight: 600; padding: 6px 10px;
+      cursor: pointer; border-radius: 6px; transition: all .2s;
       display: flex; align-items: center; gap: 4px;
     }
-    .user-btn:hover { border-color: var(--ac); color: var(--ac) }
+    #curuser { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 135px }
+    .user-btn:hover { border-color: var(--ac); color: #a5b4fc }
     .user-btn .arrow { font-size: 8px; color: var(--dm) }
     .user-dd {
       display: none; position: absolute; top: 100%; left: 0; margin-top: 4px;
@@ -552,14 +580,14 @@
       padding: 8px 12px; font-size: 11px; cursor: pointer; transition: background .1s;
     }
     .user-dd div:hover { background: var(--gl) }
-    .user-dd div.active { color: var(--ac); font-weight: 700 }
+    .user-dd div.active { color: #a5b4fc; font-weight: 700 }
   </style>
 </head>
 <body>
 
 <!-- ── Navigation ──────────────────────────────────── -->
 <nav>
-  <span class="logo">GARLICMGR</span>
+  <span class="logo"><img src="branding/favicon.svg" alt="">GARLICSAVEMGR</span>
   <div class="user-sel" id="usersel">
     <button class="user-btn" onclick="toggleUserDD()"><span id="curuser" data-i18n="common.loading">Loading...</span> <span class="arrow">&#9662;</span></button>
     <div class="user-dd" id="userdd"></div>
@@ -573,8 +601,8 @@
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
   <span class="spacer"></span>
   <button class="shut" data-i18n="nav.kill" onclick="shutdown()">Kill GarlicMgr</button>
-  <span style="font-size:10px;color:#ffeb3b;margin-left:4px">__VERSION__</span>
-  <button class="hamburger" onclick="toggleMenu()">&#9776;</button>
+  <span class="version" style="font-size:11px;color:var(--dm)">__VERSION__</span>
+  <button class="hamburger" aria-label="Menu" aria-controls="mobmenu" onclick="toggleMenu()">&#9776;</button>
 </nav>
 <div class="mob-menu" id="mobmenu">
   <button class="tab active" data-tab="browse" data-i18n="nav.browse" onclick="switchTab('browse')">Browse</button>
@@ -585,7 +613,7 @@
   <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
   <button class="shut" data-i18n="nav.kill" onclick="shutdown()">Kill GarlicMgr</button>
-  <span style="font-size:10px;color:#ffeb3b">__VERSION__</span>
+  <span class="version" style="font-size:11px;color:var(--dm);padding:0 16px">__VERSION__</span>
 </div>
 
 <!-- ── Main layout ─────────────────────────────────── -->
@@ -599,11 +627,12 @@
     <div class="bulk-bar" id="bulkBar">
       <label class="bulk-all"><input type="checkbox" id="bulkSelectAll" onchange="onBulkSelectAll(this.checked)"> <span data-i18n="bulk.all">All</span></label>
       <span class="bulk-count" id="bulkCount">0 titles</span>
-      <button class="bulk-btn" data-i18n="bulk.decrypted" onclick="bulkQueue('dec')" id="bulkDec" disabled>Decrypted</button>
-      <button class="bulk-btn" data-i18n="bulk.encrypted" onclick="bulkQueue('enc')" id="bulkEnc" disabled>Encrypted</button>
-      <button class="bulk-btn grn" data-i18n="bulk.cloud" onclick="bulkQueue('cloud')" id="bulkCloud" disabled>Cloud</button>
-      <span style="flex:1"></span>
-      <button class="bulk-btn" style="background:rgba(255,160,0,.25);color:#fa0" data-i18n="bulk.dump_usb" onclick="showDumpAllUsbModal()" id="bulkDumpAll">Dump All USB</button>
+      <button class="bulk-btn" style="background:rgba(245,158,11,.08);color:#fbbf24" data-i18n="bulk.dump_usb" onclick="showDumpAllUsbModal()" id="bulkDumpAll">Dump All USB</button>
+      <div class="bulk-actions">
+        <button class="bulk-btn" data-i18n="bulk.decrypted" onclick="bulkQueue('dec')" id="bulkDec" disabled>Decrypted</button>
+        <button class="bulk-btn" data-i18n="bulk.encrypted" onclick="bulkQueue('enc')" id="bulkEnc" disabled>Encrypted</button>
+        <button class="bulk-btn grn" data-i18n="bulk.cloud" onclick="bulkQueue('cloud')" id="bulkCloud" disabled>Cloud</button>
+      </div>
     </div>
     <div class="drawer-toggle" onclick="toggleDrawer()" id="dtog"></div>
     <div class="svs" id="svs"><div class="empty" data-i18n="common.loading">Loading...</div></div>
@@ -1287,6 +1316,9 @@ function renderCt() {
       + '<br>' + t('import.ps4_owner_hint', 'PS4: ownership recovery is attempted automatically. If incomplete, import continues with a warning.') + '</div>'
       + '<button class="bbtn" onclick="browseFolder()" style="margin-right:8px">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
       + '<button class="bbtn" onclick="browseEncFile()">' + t('drop.browse_files', 'Browse File') + '</button></div>';
+    c.insertAdjacentHTML('beforeend', '<div style="padding:16px;max-width:720px;width:100%">'
+      + '<button class="btn" onclick="garlicBrowse()">Restore from GarlicSaves</button>'
+      + '<div id="garlicRestore" role="status" style="margin-top:12px;text-align:left"></div></div>');
     setupImportDZ('dz');
 
   } else if (tab === 'online') {
@@ -1331,6 +1363,160 @@ function languageSettingsHtml() {
     + '</div>'
     + '<div id="cloudSettings"><div class="empty">' + t('settings.loading', 'Loading settings...') + '</div></div>'
     + '</div>';
+}
+
+/* GarlicSaves credentials stay in the payload. Only a public approval code,
+ * backup metadata and the selected archive reach this page. */
+const garlicHeaders = {'X-Garlic-Local': '1'};
+let garlicConnectAttempt = 0;
+
+async function garlicCall(action, uid, id = '') {
+  if (!uid) throw new Error('Select a PS5 user first.');
+  const query = new URLSearchParams({uid, id});
+  const r = await fetch('/api/cloud/garlicsaves/' + action + '?' + query, {
+    method: 'POST', headers: garlicHeaders, cache: 'no-store'
+  });
+  if (action === 'download' && r.ok && r.headers.get('content-type') === 'application/zip') return r.blob();
+  const data = await r.json();
+  if (!r.ok || data.error) throw new Error(data.error || 'GarlicSaves request failed.');
+  return data;
+}
+
+async function garlicConnection(action) {
+  const status = $('garlicStatus'), uid = curUid;
+  if (!status) return;
+  const attempt = ++garlicConnectAttempt;
+  const current = () => status.isConnected && curUid === uid && attempt === garlicConnectAttempt;
+  status.textContent = 'Checking GarlicSaves…';
+  try {
+    if (action === 'connect') {
+      const {code} = await garlicCall('connect', uid);
+      if (!current()) return;
+      status.textContent = 'Approve this PS5 in GarlicSaves using code ';
+      const link = document.createElement('a');
+      link.href = 'https://garlicsaves.com/device?code=' + encodeURIComponent(code);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = code;
+      status.append(link);
+      while (current()) {
+        await new Promise(resolve => setTimeout(resolve, 3500));
+        if (!current()) return;
+        if (!(await garlicCall('poll', uid)).pending) break;
+      }
+    } else if (action === 'disconnect') {
+      if (!await showConfirmModal('Disconnect GarlicSaves for ' + esc(profileLabel(uid)) + '?', 'Disconnect')) {
+        if (current()) await garlicConnection('list');
+        return;
+      }
+      if (!current()) return;
+      await garlicCall('disconnect', uid);
+    }
+    if (!current()) return;
+    const data = await garlicCall('list', uid);
+    if (!current()) return;
+    status.textContent = data.connected === false ? 'Connect this PS5 user to get started.'
+      : (data.write ? 'Connected' : 'Read-only') + ' · ' + fmtB(data.used) + ' of ' + fmtB(data.quota) + ' used.';
+    $('garlicConnect').hidden = data.connected !== false;
+    $('garlicDisconnect').hidden = data.connected === false;
+    if (action === 'connect' && data.write) $('setEnabled').checked = true;
+    if (action === 'disconnect') status.textContent = 'Disconnected for this PS5 user.';
+  } catch (e) {
+    if (current()) status.textContent = e.message;
+  }
+}
+
+async function garlicBrowse() {
+  if (bsy || bulkRunning || cloudBusy || mt) return log('Finish the current operation and unmount before restoring.', 'err');
+  const uid = curUid, panel = $('garlicRestore');
+  panel.textContent = 'Loading GarlicSaves backups…';
+  try {
+    const data = await garlicCall('list', uid);
+    if (!panel.isConnected || curUid !== uid) return;
+    if (data.connected === false) throw new Error('Connect this PS5 user in Settings → GarlicSaves first.');
+    const rows = data.backups.filter(b => b.state === 'ready' && /\.zip$/i.test(b.name));
+    panel.textContent = rows.length ? 'Choose a backup for ' + profileLabel(uid) : 'No completed ZIP backups found.';
+    for (const row of rows) {
+      const item = document.createElement('div');
+      item.style.cssText = 'display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--bd)';
+      const name = document.createElement('span');
+      name.style.overflowWrap = 'anywhere';
+      name.textContent = [row.title_id, row.name, fmtB(row.size_bytes), row.created_at.slice(0, 10)].filter(Boolean).join(' · ');
+      const button = document.createElement('button');
+      button.className = 'bbtn';
+      button.disabled = row.size_bytes > 512 * 1024 * 1024;
+      button.textContent = button.disabled ? 'Over 512 MiB' : 'Choose slots';
+      button.onclick = () => garlicPreview(row, uid, panel);
+      item.append(name, button);
+      panel.append(item);
+    }
+  } catch (e) {
+    if (panel.isConnected) panel.textContent = e.message;
+  }
+}
+
+async function garlicSlots(blob, title) {
+  const files = await extractOnlineZip(blob);
+  if (files.some(f => /(^|\/)sce_sys\/param\.sfo$/i.test(f._path))) {
+    const names = files.filter(f => /(^|\/)sce_sys\/param\.sfo$/i.test(f._path))
+      .map(f => f._path.split('/').slice(0, -2).join('/') || title || 'Decrypted save');
+    const groups = groupOnlineSaves(files);
+    if (groups.reduce((n, g) => n + g.length, 0) !== files.length) throw new Error('Unexpected files outside the save folders.');
+    return groups.map((group, i) => ({imgFile: {name: names[i]}, files: group, folderName: names[i]}));
+  }
+  const saves = await collectEncryptedSaves(files);
+  if (!saves.length || saves.some(s => s.error || !/^sdimg_/i.test(s.imgFile.name) ||
+      (title && s.isPS4 !== title.startsWith('CUSA')) ||
+      (title && !s.imgFile._path.startsWith(title + '/')) ||
+      (s.binFile && s.binFile.size < 96)) ||
+      saves.reduce((n, s) => n + (s.binFile ? 2 : 1), 0) !== files.length) {
+    throw new Error('Invalid save images or mismatched PS4 keys.');
+  }
+  return saves;
+}
+
+async function garlicPreview(row, uid, panel) {
+  if (bsy || bulkRunning || cloudBusy || mt || uid !== curUid) return;
+  panel.textContent = 'Downloading and checking the backup…';
+  try {
+    const blob = await garlicCall('download', uid, row.id);
+    const slots = await garlicSlots(blob, row.title_id);
+    if (!panel.isConnected || uid !== curUid) return;
+    panel.textContent = 'Select slots to restore to ' + profileLabel(uid);
+    const selected = new Set();
+    const restore = document.createElement('button');
+    restore.className = 'btn grn';
+    restore.textContent = 'Restore selected';
+    restore.disabled = true;
+    for (const slot of slots) {
+      const label = document.createElement('label');
+      label.style.cssText = 'display:block;padding:10px 0;overflow-wrap:anywhere';
+      const choice = document.createElement('input');
+      choice.type = 'checkbox';
+      choice.onchange = () => {
+        if (choice.checked) selected.add(slot);
+        else selected.delete(slot);
+        restore.disabled = !selected.size;
+      };
+      label.append(choice, ' ' + slot.imgFile.name);
+      panel.append(label);
+    }
+    restore.onclick = async () => {
+      const chosen = slots.filter(slot => selected.has(slot));
+      if (!chosen.length || !await showConfirmModal(
+        'Restore ' + chosen.length + ' selected save(s) to ' + esc(profileLabel(uid)) + '?', 'Restore')) return;
+      if (curUid !== uid || !panel.isConnected || bsy || bulkRunning || cloudBusy || mt) return;
+      onlineImporting = true;
+      try {
+        await runSaveBatch([blob], 'Import', importSave, async () => chosen);
+      } finally {
+        onlineImporting = false;
+      }
+    };
+    panel.append(restore);
+  } catch (e) {
+    if (panel.isConnected) panel.textContent = e.message;
+  }
 }
 
 async function renderSettings() {
@@ -1418,6 +1604,13 @@ async function renderSettings() {
       + '</div>'
       + '<div style="font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px;margin:18px 0 4px">' + t('settings.destinations', 'Backup Destinations') + '</div>'
       + '<div style="font-size:11px;color:var(--dm);margin-bottom:10px">' + t('settings.destinations_help', 'Manual and auto title backups write one encrypted/restorable ZIP to every enabled destination, so FTP and Google Drive can be used together. In Browser Assisted mode Drive uploads go through the browser queue; in Direct mode the PS5 uploads them itself.') + '</div>'
+      + dest('garlicsaves', 'setTargetGarlicSaves', !!targets.garlicsaves?.enabled, 'GarlicSaves',
+          help('Direct HTTPS backups for ' + esc(profileLabel(curUid)) + '. Link each PS5 user separately. Use only on a trusted network.')
+          + help('Enable Cloud Backup and save your settings. Automatic backups use the format selected below.')
+          + '<div id="garlicStatus" role="status" style="margin-top:12px"></div>'
+          + btnRow('<button class="btn" id="garlicConnect" onclick="garlicConnection(\'connect\')">Connect GarlicSaves</button>'
+            + '<button class="btn" id="garlicDisconnect" onclick="garlicConnection(\'disconnect\')">Disconnect</button>'
+            + '<button class="btn" onclick="switchTab(\'import\');garlicBrowse()">Browse backups</button>'))
       + dest('ftp', 'setTargetFtp', ftpTarget.enabled || (!targets.ftp && cfg.provider === 'ftp'), 'FTP', ftpBody)
       + dest('drive', 'setTargetDrive', driveTarget.enabled || (!targets.google_drive && cfg.provider === 'google_drive'), t('settings.drive_target', 'Google Drive'), driveBody)
       + dest('usb', 'setTargetUsb', usbTarget.enabled, t('settings.usb_folder', 'USB folder'),
@@ -1458,10 +1651,11 @@ function updateSettingsVisibility() {
   const on = (id) => !!($(id) && $(id).checked);
   const show = (id, v) => { if ($(id)) $(id).style.display = v ? 'block' : 'none'; };
   /* Each destination card expands only while its checkbox is on. */
-  [['ftp', 'setTargetFtp'], ['drive', 'setTargetDrive'], ['usb', 'setTargetUsb'], ['local', 'setTargetLocal']].forEach(([k, id]) => {
+  [['garlicsaves', 'setTargetGarlicSaves'], ['ftp', 'setTargetFtp'], ['drive', 'setTargetDrive'], ['usb', 'setTargetUsb'], ['local', 'setTargetLocal']].forEach(([k, id]) => {
     show(k + 'Settings', on(id));
     if ($(k + 'Chevron')) $(k + 'Chevron').textContent = on(id) ? '▼' : '▶';
   });
+  if (on('setTargetGarlicSaves') && !$('garlicStatus').textContent) garlicConnection('list');
   const direct = m === 'direct';
   /* Direct mode only uses the OAuth refresh flow; browser-only options are hidden. */
   const auth = direct ? 'oauth_refresh' : a;
@@ -1526,6 +1720,7 @@ async function saveCloudSettings() {
         path: $('setTargetUsbPath').value.trim() || '/mnt/usb0/garlic-backups'
       },
       ftp: { enabled: $('setTargetFtp').checked },
+      garlicsaves: { enabled: $('setTargetGarlicSaves').checked },
       google_drive: { enabled: $('setTargetDrive').checked },
       keep_last: Math.min(1000, Math.max(0, parseInt($('setTargetKeepLast').value || '0', 10) || 0))
     },
@@ -1551,7 +1746,7 @@ async function saveCloudSettings() {
   try {
     const r = await fetch('/api/settings/cloud', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...garlicHeaders },
       body: JSON.stringify(cfg)
     });
     const d = await r.json();
@@ -4813,7 +5008,8 @@ function isDriveTarget(cfg) {
 
 function hasPs5BackupTargets(cfg) {
   const targets = cfg.backup_targets || {};
-  return !!((targets.local && targets.local.enabled)
+  return !!(targets.garlicsaves?.enabled
+    || (targets.local && targets.local.enabled)
     || (targets.usb && targets.usb.enabled)
     || (targets.ftp && targets.ftp.enabled)
     || (!targets.ftp && cfg.provider === 'ftp'));
@@ -4927,7 +5123,7 @@ async function cloudBackupSave(idx) {
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
     log(t('cloud.start', 'Starting cloud backup for {save}...', {save: s.title_id + '/' + s.save_name}));
-    const r = await fetch('/api/cloud/upload?idx=' + idx + '&mode=enc');
+    const r = await fetch('/api/cloud/upload?idx=' + idx + '&mode=enc', {method: 'POST', headers: garlicHeaders});
     const d = await r.json();
     if (d.error) throw new Error(d.error);
     log(t('cloud.background', 'Cloud backup running in background...'));
@@ -4957,7 +5153,7 @@ async function cloudBackupTitle(titleId) {
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
     log('Starting cloud backup for all saves in ' + titleId + '...');
-    const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid));
+    const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid), {method: 'POST', headers: garlicHeaders});
     const d = await r.json();
     if (d.error) throw new Error(d.error);
     log(t('cloud.background', 'Cloud backup running in background...'));
@@ -5106,9 +5302,9 @@ async function bulkCloudBackupTitle(titleId) {
   const handled = await googleDriveBackup('/api/cloud/package_title?id=' + encodeURIComponent(titleId) + '&uid=' + encodeURIComponent(curUid),
     titleId + '_' + curUid + '_enc.zip',
     'all saves in ' + titleId);
-  if (handled) return;
+  if (handled && !hasPs5BackupTargets(await loadCloudConfigForAction())) return;
   cloudBusy = true;
-  const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid));
+  const r = await fetch('/api/cloud/upload_title?id=' + encodeURIComponent(titleId) + '&mode=enc&uid=' + encodeURIComponent(curUid), {method: 'POST', headers: garlicHeaders});
   const d = await r.json();
   if (d.error) throw new Error(d.error);
   log(t('cloud.uploading_title', 'Cloud backup uploading all saves in {title}...', {title: titleId}));

@@ -48,6 +48,7 @@
  #include "CMP/instance_control.h"
  #include "CMP/second_layer.h"
  #include "gdrive_direct.h"
+#include "garlicsaves.h"
 #ifndef GARLIC_VERSION
 #define GARLIC_VERSION "unversioned"
 #endif
@@ -341,6 +342,7 @@
      cloud_file_target_t usb;
      int ftp_enabled;
      int drive_enabled;
+     int garlicsaves_enabled;
  } cloud_targets_config_t;
 
  typedef struct {
@@ -498,6 +500,7 @@
      }
      cfg->targets.ftp_enabled = json_get_object_bool_default(targets, "ftp", "enabled", cfg->targets.ftp_enabled);
      cfg->targets.drive_enabled = json_get_object_bool_default(targets, "google_drive", "enabled", cfg->targets.drive_enabled);
+     cfg->targets.garlicsaves_enabled = json_get_object_bool_default(targets, "garlicsaves", "enabled", 0);
  }
 
  static int json_get_watch_titles(const char *json, cloud_config_t *cfg) {
@@ -741,7 +744,8 @@
          "    \"local\": { \"enabled\": %s, \"path\": \"%s\" },\n"
          "    \"usb\": { \"enabled\": %s, \"path\": \"%s\" },\n"
          "    \"ftp\": { \"enabled\": %s },\n"
-         "    \"google_drive\": { \"enabled\": %s }\n"
+         "    \"google_drive\": { \"enabled\": %s },\n"
+         "    \"garlicsaves\": { \"enabled\": %s }\n"
          "  },\n"
          "  \"google_drive\": {\n"
          "    \"mode\": \"%s\",\n"
@@ -778,6 +782,7 @@
          cfg->targets.usb.enabled ? "true" : "false", usb_path,
          cfg->targets.ftp_enabled ? "true" : "false",
          cfg->targets.drive_enabled ? "true" : "false",
+         cfg->targets.garlicsaves_enabled ? "true" : "false",
          drive_mode, auth_mode, folder_id, client_id, client_secret, refresh_token, access_token,
          sa_type, sa_project, sa_key_id, sa_key, sa_email, sa_client_id,
          sa_auth_uri, sa_token_uri, sa_auth_cert, sa_client_cert, sa_universe);
@@ -921,13 +926,15 @@ typedef struct {
     int base;
     int span;
     const char *name;
+    const char *destination;
 } cloud_drive_progress_t;
 
 static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
     cloud_drive_progress_t *dp = user;
     int pct = total ? (int)(sent * 100 / total) : 100;
     char msg[96];
-    snprintf(msg, sizeof(msg), "Uploading to Google Drive (%d%%)", pct);
+    snprintf(msg, sizeof(msg), "Uploading to %s (%d%%)",
+             dp->destination ? dp->destination : "Google Drive", pct);
     cloud_set_step(dp->base + (dp->span * pct / 100), msg, dp->name);
     return garlic_lifecycle_stopping() ? 1 : 0;
 }
@@ -3117,6 +3124,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
  }
 
  static int zip_write_files(zip_sink_t *sink, const zip_file_t *files, int nfiles, char *iobuf) {
+     if (nfiles <= 0 || nfiles > UINT16_MAX) return -1;
      zip_entry_t *entries = malloc(nfiles * sizeof(zip_entry_t));
      if (!entries) return -1;
 
@@ -3126,12 +3134,16 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          snprintf(e->name, sizeof(e->name), "%s", files[i].name);
 
          struct stat st;
-         if (stat(files[i].path, &st) < 0) { e->size = 0; e->crc = 0; e->offset = offset; continue; }
+         if (stat(files[i].path, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size < 0 ||
+             (uint64_t)st.st_size + offset + 46 + strlen(e->name) > UINT32_MAX) {
+             free(entries);
+             return -1;
+         }
          e->size = (uint32_t)st.st_size;
          e->offset = offset;
 
          int fd = open(files[i].path, O_RDONLY);
-         if (fd < 0) { e->crc = 0; continue; }
+         if (fd < 0) { free(entries); return -1; }
 
          /* Stream: compute CRC while sending */
          uint16_t nlen = strlen(e->name);
@@ -3151,7 +3163,9 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          uint32_t crc = 0xFFFFFFFF;
          char *buf = iobuf;
          ssize_t nr;
+         uint64_t bytes = 0;
          while ((nr = read(fd, buf, BUF_SIZE)) > 0) {
+             bytes += (uint64_t)nr;
              for (ssize_t j = 0; j < nr; j++) {
                  crc ^= (uint8_t)buf[j];
                  for (int k = 0; k < 8; k++)
@@ -3164,6 +3178,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
              }
          }
          close(fd);
+         if (nr < 0 || bytes != e->size) { free(entries); return -1; }
          crc ^= 0xFFFFFFFF;
          e->crc = crc;
 
@@ -3185,6 +3200,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      for (int i = 0; i < nfiles; i++) {
          zip_entry_t *e = &entries[i];
          uint16_t nlen = strlen(e->name);
+         if ((uint64_t)offset + 46 + nlen + 22 > UINT32_MAX) { free(entries); return -1; }
          uint8_t cd[46]; memset(cd, 0, 46);
          cd[0]=0x50; cd[1]=0x4b; cd[2]=0x01; cd[3]=0x02;
          cd[4]=20; cd[6]=20;
@@ -3304,9 +3320,8 @@ static int cloud_stage_zip_file(const char *filename, const zip_file_t *files, i
         snprintf(err, err_sz, "Failed while writing staging ZIP");
         return -1;
     }
-    fsync(fd);
-    close(fd);
-    if (rename(tmp_path, final_path) < 0) {
+    int sync_error = fsync(fd);
+    if (close(fd) < 0 || sync_error < 0 || rename(tmp_path, final_path) < 0) {
         unlink(tmp_path);
         snprintf(err, err_sz, "Failed to finalize staging ZIP");
         return -1;
@@ -3880,7 +3895,8 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          auto_set_result(title_id, "Auto backup skipped: console user unknown");
          return 0;
      }
-     if (cfg->targets.local.enabled || cfg->targets.usb.enabled || cfg->targets.ftp_enabled ||
+     if (cfg->targets.garlicsaves_enabled || cfg->targets.local.enabled ||
+         cfg->targets.usb.enabled || cfg->targets.ftp_enabled ||
          (cfg->targets.drive_enabled && strcmp(cfg->drive.mode, "direct") == 0) ||
          (cfg->targets.drive_enabled && cfg->auto_backup.queue_for_browser_drive &&
           strcmp(cfg->drive.mode, "browser") == 0)) {
@@ -4187,6 +4203,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
         if (cfg.targets.ftp_enabled) target_total++;
         if (drive_queue_enabled) target_total++;
         if (drive_direct_enabled) target_total++;
+        if (cfg.targets.garlicsaves_enabled) target_total++;
         final_target_count = target_total;
 
         if (target_total <= 0) {
@@ -4311,6 +4328,31 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
                          err[0] ? "; " : "", target_err);
             }
             snprintf(step_msg, sizeof(step_msg), "Google Drive backup %s (%d/%d)",
+                     ok ? "done" : "failed", target_done, target_total);
+            cloud_set_step(35 + (target_done * 60 / target_total), step_msg, remote_name);
+            notify("Garlic SaveMgr: %s", step_msg);
+        }
+
+        if (stage_path[0] && cfg.targets.garlicsaves_enabled) {
+            target_err[0] = 0;
+            target_done++;
+            cloud_drive_progress_t dp = {
+                .base = 35 + ((target_done - 1) * 60 / target_total),
+                .span = 60 / target_total, .name = remote_name, .destination = "GarlicSaves"
+            };
+            cloud_set_step(dp.base, "Uploading to GarlicSaves", remote_name);
+            int ok = gs_upload(stage_path, remote_name, target_title, target_user,
+                               cloud_drive_progress, &dp, target_err, sizeof(target_err)) == 0;
+            if (ok) {
+                success_count++;
+                snprintf(all_paths + strlen(all_paths), sizeof(all_paths) - strlen(all_paths),
+                         "%sgarlicsaves:%s", all_paths[0] ? "; " : "", remote_name);
+            } else {
+                fail_count++;
+                snprintf(err + strlen(err), sizeof(err) - strlen(err), "%sGarlicSaves: %s",
+                         err[0] ? "; " : "", target_err);
+            }
+            snprintf(step_msg, sizeof(step_msg), "GarlicSaves backup %s (%d/%d)",
                      ok ? "done" : "failed", target_done, target_total);
             cloud_set_step(35 + (target_done * 60 / target_total), step_msg, remote_name);
             notify("Garlic SaveMgr: %s", step_msg);
@@ -4802,6 +4844,9 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      http_json(sock, json);
  }
 
+static int gs_local_request(int sock, const char *req);
+static void gs_local_response(int sock, const char *status, const char *body);
+
  static void cloud_handle_settings_post(int sock, char *iobuf, char *req, int n) {
      char err[256] = {0};
      char *body = NULL;
@@ -4825,6 +4870,11 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          snprintf(json, sizeof(json), "{\"error\":\"%s\"}", eesc);
          http_json(sock, json);
          free(body);
+         return;
+     }
+     if (cfg.targets.garlicsaves_enabled && !gs_local_request(sock, req)) {
+         free(body);
+         gs_local_response(sock, "403 Forbidden", "{\"error\":\"Use the PS5 web interface.\"}");
          return;
      }
      cloud_merge_secrets(&cfg, oldp);
@@ -5224,6 +5274,48 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      return 0;
  }
 
+/* Only the console's own web UI may drive a backup authorization.
+ * A cross-origin preflight never receives permissive CORS headers here. */
+static int gs_local_request(int sock, const char *req) {
+    struct sockaddr_in addr;
+    socklen_t len = sizeof(addr);
+    char ip[INET_ADDRSTRLEN], origin[80];
+    if (getsockname(sock, (struct sockaddr *)&addr, &len) != 0 ||
+        !inet_ntop(AF_INET, &addr.sin_addr, ip, sizeof(ip))) return 0;
+    snprintf(origin, sizeof(origin), "\r\nOrigin: http://%s:%d\r\n", ip, PORT);
+    return strcasestr(req, origin) && strcasestr(req, "\r\nX-Garlic-Local: 1\r\n");
+}
+
+static void gs_local_response(int sock, const char *status, const char *body) {
+    char header[256];
+    int n = snprintf(header, sizeof(header),
+        "HTTP/1.1 %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n"
+        "Content-Length: %zu\r\nConnection: close\r\n\r\n", status, strlen(body));
+    if (send_all_fd(sock, header, (size_t)n) == 0) send_all_fd(sock, body, strlen(body));
+}
+
+static void gs_local_action(int sock, const char *method, const char *url, const char *req) {
+    if (strcmp(method, "POST") || !gs_local_request(sock, req)) {
+        gs_local_response(sock, "403 Forbidden", "{\"error\":\"Use the PS5 web interface.\"}");
+        return;
+    }
+    const char *start = url + sizeof("/api/cloud/garlicsaves/") - 1;
+    char action[16] = {0}, uid[16] = {0}, id[40] = {0}, err[256] = {0}, *json = NULL;
+    size_t count = strcspn(start, "?");
+    if (count < sizeof(action)) memcpy(action, start, count);
+    url_query_param(url, "uid", uid, sizeof(uid));
+    url_query_param(url, "id", id, sizeof(id));
+    if (gs_action(action, uid, id, sock, &json, err, sizeof(err)) == 0) {
+        if (json) gs_local_response(sock, "200 OK", json);
+    } else {
+        char escaped[512], body[544];
+        json_escape(err[0] ? err : "Invalid backup request", escaped, sizeof(escaped));
+        snprintf(body, sizeof(body), "{\"error\":\"%s\"}", escaped);
+        gs_local_response(sock, "400 Bad Request", body);
+    }
+    free(json);
+}
+
  void *request_thread(void *arg) {
      int sock = *(int *)arg;
      free(arg);
@@ -5253,6 +5345,12 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      sscanf(req, "%7s %2047s", method, url);
      if(garlic_lifecycle_http(sock,method,url,req,(size_t)n))return NULL;
 
+     if (strncmp(url, "/api/cloud/garlicsaves/", sizeof("/api/cloud/garlicsaves/") - 1) == 0) {
+         gs_local_action(sock, method, url, req);
+         close(sock);
+         return NULL;
+     }
+
      if (strcmp(method, "OPTIONS") == 0) {
          http_send(sock, "204 No Content", "text/plain", NULL, 0);
          close(sock);
@@ -5274,6 +5372,19 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          http_send(sock, "404 Not Found", "text/plain", "Not found", 9);
          close(sock);
          return NULL;
+     }
+
+     if (strncmp(url, "/api/cloud/upload", 17) == 0 && !gs_local_request(sock, req)) {
+         /* Preserve legacy GET clients for other destinations. Browser POSTs
+          * must always come from the local UI, even while settings change. */
+         cloud_config_t cfg;
+         char err[128];
+         if (strcmp(method, "POST") == 0 ||
+             (cloud_load_config(&cfg, err, sizeof(err)) == 0 && cfg.targets.garlicsaves_enabled)) {
+             gs_local_response(sock, "403 Forbidden", "{\"error\":\"Use the PS5 web interface.\"}");
+             close(sock);
+             return NULL;
+         }
      }
 
      /* Tagged jobs, including stale or malformed IDs, must be checked before
@@ -5299,6 +5410,11 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              *w = 0;
          }
          if (!fname[0]) { http_json(sock, "{\"error\":\"Missing name\"}"); close(sock); return NULL; }
+         if (!chives_path_safe(fname)) {
+             http_json(sock, "{\"error\":\"Invalid save path\"}");
+             close(sock);
+             return NULL;
+         }
          if (ps5param_is_sfo_name(fname)) goto mounted_file_request;
          char filepath[MAX_PATH_LEN];
          snprintf(filepath, sizeof(filepath), "%s/%s", g_mount_point, fname);
@@ -5400,13 +5516,15 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          return NULL;
      }
 
-     if (strcmp(method, "GET") == 0 && strncmp(url, "/api/cloud/upload_title", 23) == 0) {
+     if ((strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0) &&
+         strncmp(url, "/api/cloud/upload_title", 23) == 0) {
          cloud_begin_upload_title(sock, url);
          close(sock);
          return NULL;
      }
 
-     if (strcmp(method, "GET") == 0 && strncmp(url, "/api/cloud/upload", 17) == 0) {
+     if ((strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0) &&
+         strncmp(url, "/api/cloud/upload", 17) == 0) {
          cloud_begin_upload_save(sock, url);
          close(sock);
          return NULL;
@@ -5575,7 +5693,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              }
              *w = 0;
          }
-         if (!fname[0]) { http_json(sock, "{\"error\":\"Missing name\"}"); return; }
+         if (!chives_path_safe(fname)) { http_json(sock, "{\"error\":\"Invalid save path\"}"); return; }
          char filepath[MAX_PATH_LEN];
          snprintf(filepath, sizeof(filepath), "%s/%s", g_mount_point, fname);
          int serve_blob = ps5param_cached_for_mount(g_mount_point) && ps5param_is_sfo_name(fname);
@@ -5637,7 +5755,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              }
              *w = 0;
          }
-         if (!fname[0]) { http_json(sock, "{\"error\":\"Missing name\"}"); return; }
+         if (!chives_path_safe(fname)) { http_json(sock, "{\"error\":\"Invalid save path\"}"); return; }
          char filepath[MAX_PATH_LEN];
          snprintf(filepath, sizeof(filepath), "%s/%s", g_mount_point, fname);
          if (unlink(filepath) < 0) {
@@ -5666,7 +5784,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              }
              *w = 0;
          }
-         if (!fname[0]) { http_json(sock, "{\"error\":\"Missing name\"}"); return; }
+         if (!chives_path_safe(fname)) { http_json(sock, "{\"error\":\"Invalid save path\"}"); return; }
 
          /* Parse optional offset and length */
          off_t req_off = 0;
@@ -5730,7 +5848,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              }
              *w = 0;
          }
-         if (!fname[0]) { http_json(sock, "{\"error\":\"Missing name\"}"); return; }
+         if (!chives_path_safe(fname)) { http_json(sock, "{\"error\":\"Invalid save path\"}"); return; }
 
          /* Read POST body */
          char *cl_hdr = strcasestr(req, "Content-Length:");
@@ -5793,7 +5911,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              }
              *w = 0;
          }
-         if (!fname[0]) { http_json(sock, "{\"error\":\"Missing name\"}"); return; }
+         if (!chives_path_safe(fname)) { http_json(sock, "{\"error\":\"Invalid save path\"}"); return; }
 
          off_t patch_off = 0;
          char *op = strstr(url, "offset=");
@@ -6579,7 +6697,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
              }
              *w = 0;
          }
-         if (!fname[0]) { http_json(sock, "{\"error\":\"Missing name\"}"); return; }
+         if (!chives_path_safe(fname)) { http_json(sock, "{\"error\":\"Invalid save path\"}"); return; }
 
          /* Close previous editor buffer */
          if (g_ed_buf) { free(g_ed_buf); g_ed_buf = NULL; }
