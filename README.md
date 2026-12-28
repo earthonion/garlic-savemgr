@@ -24,6 +24,12 @@ Native PFS creation and save installation still require validation on a PS5.
 
 Decrypted GTA6 imports (`PPSA01547`, `PPSA29660`, and `PPSA38500`) automatically rebuild their second-layer encrypted `ASAV` payloads from each save's `chives.dat` before installation. Keep `chives.dat` with the decrypted files. Multisave ZIPs are processed independently, one metadata file and container at a time; encrypted image imports are not reprocessed.
 
+## Online Saves
+
+Choose **Online Saves → GarlicSaves Save DB** and connect the selected PS5 profile. Approve the Save DB code on GarlicSaves. This read-only connection works with a free account and is separate from My Backups. Search by game, title ID or description and filter by platform. Use **Import** to preview the slots, then select the ones to install. The console checks the title and slot before installation and prompts before overwriting an existing save. Back up your own saves first.
+
+Community ZIPs must contain decrypted save folders with valid `sce_sys/param.sfo` metadata for each slot. The 512 MiB browser limit applies to the ZIP and the extracted contents. **Apollo · PS4** remains available in the same tab.
+
 ## Cloud Backups
 
 Open the Settings tab in the web UI to edit `/data/garlic/cloud.json`.

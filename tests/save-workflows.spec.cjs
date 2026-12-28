@@ -4,12 +4,13 @@ const path = require('path');
 
 const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.html'), 'utf8');
 
-function makeSfo(format, width) {
+function makeSfo(format, width, slot) {
   const entries = [
     { key: 'TITLE_ID', format: 0x0204, value: Buffer.from('PPSA25642\0') },
     { key: 'SAVEDATA_BLOCKS', format, value: Buffer.alloc(width) },
     { key: 'SYSTEM_BLOCKS', format, value: Buffer.alloc(width) },
   ];
+  if (slot) entries.push({key: 'SAVEDATA_DIRECTORY', format: 0x0204, value: Buffer.from(slot + '\0')});
   if (width === 8) {
     entries[1].value.writeBigUInt64LE(165n);
     entries[2].value.writeBigUInt64LE(165n);
@@ -726,4 +727,74 @@ test('GarlicSaves validates PS4 pairs and rejects unmatched or mixed-title backu
   expect(await check([image])).toBe(false);
   expect(await check([image, key, ['CUSA12345/extra.bin', Buffer.alloc(96)]])).toBe(false);
   expect(await check([image, key, ['PPSA38500/sdimg_other', Buffer.alloc(128, 2)]])).toBe(false);
+});
+test('Save DB searches by description and imports only the selected slot for the current profile', async ({page}) => {
+  const uploads = [], requests = [];
+  const archive = storedZip(['first', 'second'].flatMap(slot => [
+    [slot + '/sce_sys/param.sfo', makeSfo(0x0004, 8, slot)],
+    [slot + '/sce_sys/keystone', Buffer.alloc(96)],
+    [slot + '/data', Buffer.from(slot)],
+  ]));
+  await openApp(page, {
+    '/api/cloud/garlicsaves/dbcatalog': (route, url) => {
+      requests.push(JSON.parse(url.searchParams.get('id')));
+      return json(route, {entries: [{id: 12, title: 'Example', title_id: 'PPSA25642', description: '<b>progress</b>', score: 2}], has_next: true});
+    },
+    '/api/cloud/garlicsaves/dbdownload': (route, url) => {
+      expect(url.searchParams.get('id')).toBe('12:PPSA25642');
+      return route.fulfill({contentType: 'application/zip', body: archive});
+    },
+    '/api/create_pfs': route => json(route, {ok: true, key_recovered: true, native_allocation: true}),
+    '/api/upload_file': (route, url) => {
+      if (url.searchParams.get('name') === 'data') uploads.push(route.request().postData());
+      return json(route, {ok: true});
+    },
+    '/api/import_check': route => json(route, {exists: false, title_id: 'PPSA25642', dir_name: 'second'}),
+    '/api/import_finish': (route, url) => {
+      expect(url.searchParams.get('uid')).toBe('18c60ea3');
+      return json(route, {ok: true, title_id: 'PPSA25642', dir_name: 'second'});
+    },
+  });
+  await page.locator('nav .tab[data-tab="online"]').click();
+  await page.locator('#dbQuery').fill('progress');
+  await page.locator('#dbPlatform').selectOption('PS5');
+  await page.locator('#dbSearch button').click();
+  await page.getByText('Next', {exact: true}).click();
+  await expect.poll(() => requests.at(-1)).toEqual({q: 'progress', platform: 'PS5', page: 2});
+  await expect(page.locator('.online-descriptions')).toHaveText('<b>progress</b>');
+  await page.locator('.online-actions button').click();
+  await expect(page.locator('#dbInstall')).toBeDisabled();
+  await page.getByLabel('second').check();
+  expect(uploads).toEqual([]);
+  await page.locator('#dbInstall').click();
+  await expect.poll(() => uploads).toEqual(['second']);
+  await expect(page.locator('#ct')).toContainText('second');
+});
+
+test('Save DB rejects wrong titles and duplicate slots before installation', async ({page}) => {
+  await openApp(page);
+  const sfo = makeSfo(0x0004, 8, 'slot');
+  const verify = (title, entries) => page.evaluate(async ({title, zip}) => {
+    try {
+      await savedbSlots(new Blob([new Uint8Array(zip)]), title);
+      return true;
+    } catch { return false; }
+  }, {title, zip: Array.from(storedZip(entries))});
+  expect(await verify('PPSA25642', [['sce_sys/param.sfo', sfo]])).toBe(true);
+  expect(await verify('PPSA00000', [['sce_sys/param.sfo', sfo]])).toBe(false);
+  expect(await verify('PPSA25642', [['one/sce_sys/param.sfo', sfo], ['two/sce_sys/param.sfo', sfo]])).toBe(false);
+  expect(await verify('PPSA25642', [['one/sce_sys/param.sfo', sfo], ['extra/file', 'bad']])).toBe(false);
+});
+
+test('Save DB connection is separate from Apollo browsing', async ({page}) => {
+  await openApp(page, {
+    '/api/cloud/garlicsaves/dbcatalog': route => json(route, {connected: false}),
+    '/api/cloud/garlicsaves/dbconnect': route => json(route, {code: 'ABCD-EFGH'}),
+  });
+  await page.route('https://raw.githubusercontent.com/**', route => route.fulfill({body: 'CUSA12345=Example Game'}));
+  await page.locator('nav .tab[data-tab="online"]').click();
+  await page.locator('#dbConnect').click();
+  await expect(page.locator('#dbStatus a')).toHaveText('ABCD-EFGH');
+  await page.getByText('Apollo · PS4').click();
+  await expect(page.locator('#online-list')).toContainText('Example Game');
 });

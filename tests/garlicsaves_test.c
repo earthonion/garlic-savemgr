@@ -42,10 +42,17 @@ int gs_https(const char *host, const char *method, const char *path, const char 
             return 201;
         }
         assert(strstr(json, PROOF));
-        *reply = strdup("{\"status\":\"authorized\",\"scope\":\"backups\"}");
+        *reply = strdup(strstr(path, "/savedb/") ?
+            "{\"status\":\"authorized\",\"scope\":\"savedb\"}" :
+            "{\"status\":\"authorized\",\"scope\":\"backups\"}");
         return 200;
     }
     assert(proof && !strcmp(proof, PROOF));
+    if (strstr(path, "/savedb/") && !strcmp(method, "GET")) {
+        assert(!strcmp(path, "/api/v1/savedb/console/download?id=123&title_id=PPSA12345"));
+        assert(stream_fd >= 0 && !reply);
+        return 200;
+    }
     if (strstr(path, "/start")) {
         assert(strstr(json, "PPSA12345") && strstr(json, "33554447"));
         *reply = strdup(wrong_url ?
@@ -85,6 +92,17 @@ int main(void) {
     free(json);
     assert(gs_action("poll", "87654321", "", -1, &json, err, sizeof(err)) < 0);
     assert(!gs_action("poll", UID, "", -1, &json, err, sizeof(err)));
+    free(json);
+    assert(!gs_action("dbcatalog", UID, "{}", -1, &json, err, sizeof(err)));
+    assert(!strcmp(json, "{\"connected\":false}"));
+    free(json);
+    assert(!gs_action("dbconnect", UID, "", -1, &json, err, sizeof(err)));
+    free(json);
+    assert(!gs_action("dbpoll", UID, "", -1, &json, err, sizeof(err)));
+    free(json);
+    assert(gs_action("dbdownload", UID, "123:../escape", 1, &json, err, sizeof(err)) < 0);
+    assert(!gs_action("dbdownload", UID, "123:PPSA12345", 1, &json, err, sizeof(err)));
+    assert(!gs_action("dbdisconnect", UID, "", -1, &json, err, sizeof(err)));
     free(json);
     assert(!upload(path) && parts == 2 && transferred == PART + 15 && finishes == 1);
     assert(!gs_action("download", UID, ID, 1, &json, err, sizeof(err)));

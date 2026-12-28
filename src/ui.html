@@ -46,7 +46,16 @@
     ::-webkit-scrollbar-track { background: transparent }
 
     .online-page { padding: 28px; width: 100%; max-width: 1240px; margin: 0 auto }
-    .online-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px }
+    .online-sources { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 18px }
+    #dbSearch:not([hidden]) { display: flex; align-items: stretch; flex-wrap: wrap; gap: 10px; margin-bottom: 16px }
+    #dbSearch input { flex: 1; min-width: 210px; margin: 0 }
+    #dbPlatform { padding: 8px 10px; color: var(--tx); background: var(--s2); border: 1px solid var(--bd); border-radius: 6px }
+    #dbStatus { color: var(--dm); margin-bottom: 14px }
+    #dbPages { justify-content: center; margin-top: 20px }
+    #dbSlots { width: 100%; text-align: left; max-height: 35vh; overflow: auto }
+    #dbSlots label { display: block; padding: 10px; overflow-wrap: anywhere; cursor: pointer }
+    .online-descriptions p { white-space: pre-line }
+    .online-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px }
     .online-heading h2 { font-size: 20px; margin-bottom: 8px }
     .online-heading p { color: var(--tx); opacity: .75; font-size: 12px; line-height: 1.7 }
     .online-heading a { color: var(--ac2) }
@@ -67,6 +76,7 @@
     .online-save + .online-save { border-top: 1px solid var(--bd) }
     .online-save:hover { background: var(--gl) }
     .online-save-number { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border: 1px solid var(--bd); border-radius: 8px; font-size: 11px; color: var(--dm); font-variant-numeric: tabular-nums }
+    .online-descriptions { flex: 1; min-width: 0 }
     .online-descriptions p { flex: 1; min-width: 0; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere }
     .online-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0 }
     .online-actions button { white-space: nowrap }
@@ -1376,21 +1386,23 @@ async function garlicCall(action, uid, id = '') {
   const r = await fetch('/api/cloud/garlicsaves/' + action + '?' + query, {
     method: 'POST', headers: garlicHeaders, cache: 'no-store'
   });
-  if (action === 'download' && r.ok && r.headers.get('content-type') === 'application/zip') return r.blob();
+  if (action.endsWith('download') && r.ok && r.headers.get('content-type') === 'application/zip') return r.blob();
   const data = await r.json();
   if (!r.ok || data.error) throw new Error(data.error || 'GarlicSaves request failed.');
   return data;
 }
 
-async function garlicConnection(action) {
-  const status = $('garlicStatus'), uid = curUid;
+async function garlicConnection(action, savedb = false) {
+  const status = $(savedb ? 'dbStatus' : 'garlicStatus'), uid = curUid;
+  const prefix = savedb ? 'db' : '';
   if (!status) return;
   const attempt = ++garlicConnectAttempt;
   const current = () => status.isConnected && curUid === uid && attempt === garlicConnectAttempt;
   status.textContent = 'Checking GarlicSaves…';
   try {
     if (action === 'connect') {
-      const {code} = await garlicCall('connect', uid);
+      if (savedb) $('dbConnect').hidden = true;
+      const {code} = await garlicCall(prefix + 'connect', uid);
       if (!current()) return;
       status.textContent = 'Approve this PS5 in GarlicSaves using code ';
       const link = document.createElement('a');
@@ -1402,17 +1414,18 @@ async function garlicConnection(action) {
       while (current()) {
         await new Promise(resolve => setTimeout(resolve, 3500));
         if (!current()) return;
-        if (!(await garlicCall('poll', uid)).pending) break;
+        if (!(await garlicCall(prefix + 'poll', uid)).pending) break;
       }
     } else if (action === 'disconnect') {
       if (!await showConfirmModal('Disconnect GarlicSaves for ' + esc(profileLabel(uid)) + '?', 'Disconnect')) {
-        if (current()) await garlicConnection('list');
+        if (current()) savedb ? loadSaveDb() : await garlicConnection('list');
         return;
       }
       if (!current()) return;
-      await garlicCall('disconnect', uid);
+      await garlicCall(prefix + 'disconnect', uid);
     }
     if (!current()) return;
+    if (savedb) return loadSaveDb();
     const data = await garlicCall('list', uid);
     if (!current()) return;
     status.textContent = data.connected === false ? 'Connect this PS5 user to get started.'
@@ -1422,7 +1435,10 @@ async function garlicConnection(action) {
     if (action === 'connect' && data.write) $('setEnabled').checked = true;
     if (action === 'disconnect') status.textContent = 'Disconnected for this PS5 user.';
   } catch (e) {
-    if (current()) status.textContent = e.message;
+    if (current()) {
+      status.textContent = e.message;
+      if (savedb) $('dbConnect').hidden = false;
+    }
   }
 }
 
@@ -3037,16 +3053,191 @@ async function loadOnlineGames() {
   } catch (e) { onlineError = e.message; }
   finally {
     onlineLoading = false;
-    if (tab === 'online' && !onlineImporting) renderOnline();
+    if (tab === 'online' && onlineSource === 'apollo' && !onlineImporting) renderOnline();
+  }
+}
+
+let onlineSource = 'savedb';
+let savedbQuery = '', savedbPlatform = '', savedbPage = 1;
+
+function onlineSources() {
+  return '<div class="online-sources">'
+    + ['savedb', 'apollo'].map(source => '<button class="tab' + (source === onlineSource ? ' active' : '')
+      + '" aria-pressed="' + (source === onlineSource) + '" onclick="selectOnlineSource(\'' + source + '\')">'
+      + (source === 'savedb' ? 'GarlicSaves Save DB' : 'Apollo · PS4') + '</button>').join('') + '</div>';
+}
+
+function selectOnlineSource(source) {
+  if (onlineImporting || onlineWorking) return;
+  onlineSource = source;
+  renderOnline();
+}
+
+function renderSaveDb() {
+  $('ct').innerHTML = '<div class="online-page">' + onlineSources()
+    + '<div class="online-heading"><div><h2>Save DB</h2>'
+    + '<p>Community saves for PS4 and PS5. Quality varies. Back up your own save before importing.</p>'
+    + '<p>Destination: ' + esc(profileLabel(curUid)) + '</p></div>'
+    + '<button id="dbDisconnect" class="tab" hidden>Disconnect</button></div>'
+    + '<form id="dbSearch" hidden><input class="online-search" id="dbQuery" type="search" maxlength="100"'
+    + ' placeholder="Game, title ID or description" aria-label="Search Save DB" value="' + esc(savedbQuery) + '">'
+    + '<select id="dbPlatform" aria-label="Platform"><option value="">All platforms</option>'
+    + '<option>PS5</option><option>PS4</option></select><button class="btn">Search</button></form>'
+    + '<div id="dbStatus" role="status" aria-live="polite"></div>'
+    + '<button id="dbConnect" class="btn" hidden>Connect to Save DB</button>'
+    + '<div id="online-list"></div><div id="dbPages" class="online-sources"></div></div>';
+  $('dbPlatform').value = savedbPlatform;
+  $('dbSearch').onsubmit = e => {
+    e.preventDefault();
+    savedbQuery = $('dbQuery').value.trim();
+    savedbPlatform = $('dbPlatform').value;
+    savedbPage = 1;
+    loadSaveDb();
+  };
+  $('dbConnect').onclick = () => garlicConnection('connect', true);
+  $('dbDisconnect').onclick = () => garlicConnection('disconnect', true);
+  loadSaveDb();
+}
+
+async function loadSaveDb() {
+  const status = $('dbStatus'), uid = curUid;
+  const query = JSON.stringify({q: savedbQuery, platform: savedbPlatform, page: savedbPage});
+  status.dataset.query = query;
+  const current = () => status.isConnected && uid === curUid && status.dataset.query === query;
+  $('online-list').replaceChildren();
+  $('dbPages').replaceChildren();
+  status.textContent = 'Loading Save DB…';
+  try {
+    const data = await garlicCall('dbcatalog', uid, query);
+    if (!current()) return;
+    const linked = data.connected !== false;
+    $('dbConnect').hidden = linked;
+    $('dbDisconnect').hidden = !linked;
+    $('dbSearch').hidden = !linked;
+    if (!linked) {
+      status.textContent = 'Sign in to GarlicSaves to browse and import community saves.';
+      return;
+    }
+    if (!Array.isArray(data.entries)) throw new Error('Invalid Save DB response.');
+    status.textContent = data.entries.length ? '' : 'No saves found.';
+    for (const item of data.entries) {
+      if (!Number.isSafeInteger(item.id) || item.id < 1 || !/^(CUSA|PPSA)\d{5}$/.test(item.title_id)) continue;
+      const row = document.createElement('article');
+      row.className = 'online-row';
+      row.innerHTML = '<header class="online-card-header"><div class="online-game"><strong>'
+        + esc(item.title || item.title_id) + '</strong><span class="online-badge">'
+        + (item.title_id.startsWith('PPSA') ? 'PS5' : 'PS4') + '</span> ' + item.title_id
+        + '</div><span class="online-save-count">' + Number(item.score || 0) + ' points</span></header>'
+        + '<div class="online-save"><div class="online-descriptions"><p>' + esc(item.description || '') + '</p></div>'
+        + '<div class="online-actions"><button class="btn">Import</button></div></div>';
+      row.querySelector('button').onclick = () => previewSaveDb(item, uid);
+      $('online-list').append(row);
+    }
+    if (data.has_next || savedbPage > 1) {
+      for (const [label, delta, disabled] of [['Previous', -1, savedbPage === 1], ['Next', 1, !data.has_next]]) {
+        const button = document.createElement('button');
+        button.className = 'tab';
+        button.disabled = disabled;
+        button.textContent = label;
+        button.onclick = () => { savedbPage += delta; loadSaveDb(); };
+        $('dbPages').append(button);
+        if (delta === -1) $('dbPages').append('Page ' + savedbPage);
+      }
+    }
+  } catch (e) {
+    if (current()) {
+      status.textContent = e.message;
+      $('dbDisconnect').hidden = false;
+    }
+  }
+}
+
+async function savedbSlots(blob, title) {
+  const files = await extractOnlineZip(blob);
+  const groups = groupOnlineSaves(files);
+  if (groups.reduce((count, group) => count + group.length, 0) !== files.length)
+    throw new Error('Unexpected files outside save folders.');
+  const slots = new Set();
+  for (const group of groups) {
+    const sfo = group.find(file => /\/sce_sys\/param\.sfo$/i.test(file._path));
+    const metadata = Object.fromEntries(parseSfo(await sfo.arrayBuffer()).entries.map(e => [e.key, e.value]));
+    const slot = metadata.SAVEDATA_DIRECTORY;
+    if (metadata.TITLE_ID !== title || typeof slot !== 'string' || !/^[\w.-]{1,64}$/.test(slot)
+        || slot === '.' || slot === '..' || slots.has(slot.toLowerCase()))
+      throw new Error('This archive contains an invalid title or duplicate save slot.');
+    slots.add(slot.toLowerCase());
+    const platform = await detectEncryptPlatform(group);
+    await preparePfsFiles(group, platform.titleId, platform.isPS4, platform);
+    group.slot = slot;
+  }
+  return groups;
+}
+
+async function previewSaveDb(item, uid) {
+  if (bsy || bulkRunning || cloudBusy || onlineImporting || uid !== curUid) return;
+  if (mt) return log('Unmount the current save before importing.', 'err');
+  onlineImporting = true;
+  bsy = true;
+  try {
+    renderImportStage('Downloading save', '', 'loading');
+    const blob = await garlicCall('dbdownload', uid, item.id + ':' + item.title_id);
+    const groups = await savedbSlots(blob, item.title_id);
+    const c = $('ct');
+    c.className = 'ct import-stage';
+    c.innerHTML = '<div class="drop"><h2>' + esc(item.title || item.title_id) + '</h2>'
+      + '<div class="import-detail">' + item.title_id + ' · ' + esc(profileLabel(uid)) + '</div>'
+      + '<div id="dbSlots"></div><div class="import-result-actions">'
+      + '<button id="dbInstall" class="btn" disabled>Import selected</button>'
+      + '<button class="tab" id="dbCancel">Cancel</button></div></div>';
+    const selected = new Set();
+    for (const group of groups) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.onchange = () => {
+        if (input.checked) selected.add(group);
+        else selected.delete(group);
+        $('dbInstall').disabled = !selected.size;
+      };
+      label.append(input, ' ' + group.slot);
+      $('dbSlots').append(label);
+    }
+    const confirmed = await new Promise(resolve => {
+      $('dbCancel').onclick = () => resolve(false);
+      $('dbInstall').onclick = () => resolve(true);
+    });
+    if (!confirmed || uid !== curUid) return renderOnline();
+    for (const group of groups.filter(g => selected.has(g))) {
+      let result;
+      try {
+        result = await importDropOne(group, group.slot, false, {title: item.title_id, slot: group.slot});
+      } catch (e) {
+        await unmountUploadedSave().catch(cleanup => log(cleanup.message, 'err'));
+        throw e;
+      }
+      if (!result) {
+        renderImportStage('Import cancelled', 'The selected slot was skipped.', 'cancelled', onlineImportBackButton());
+        break;
+      }
+    }
+    await load();
+  } catch (e) {
+    log('Save DB: ' + e.message, 'err');
+    renderImportStage('Import failed', esc(e.message), 'error', onlineImportBackButton());
+  } finally {
+    onlineImporting = false;
+    bsy = false;
+    renderTB();
   }
 }
 
 function renderOnline() {
   const c = $('ct');
   c.className = 'ct';
+  if (onlineSource === 'savedb') return renderSaveDb();
   const database = '<a href="https://github.com/bucanero/apollo-saves/tree/master/PS4" target="_blank" rel="noopener noreferrer">'
     + t('online.apollo_database', 'Apollo Save Database') + '</a>';
-  c.innerHTML = '<div class="online-page">'
+  c.innerHTML = '<div class="online-page">' + onlineSources()
     + '<div class="online-heading"><div><h2>' + t('nav.online', 'Online Saves') + ' <span class="online-badge">PS4</span></h2>'
     + '<p>' + t('online.community_saves', 'Community saves from {database}.', {database}) + '</p>'
     + '<p>' + t('online.import_help', 'Import installs to the selected console user. Download as zip saves to this device only.') + '</p></div>'
@@ -3119,7 +3310,7 @@ function bindOnlineActions(root) {
 }
 
 function updateOnlineCard(id) {
-  if (tab !== 'online' || onlineImporting) return;
+  if (tab !== 'online' || onlineSource !== 'apollo' || onlineImporting) return;
   const card = $('online-card-' + id);
   if (!card) return;
   const state = onlineSaves.get(id);
@@ -3297,7 +3488,7 @@ async function importDrop(files, folderName, entries) {
   return runFolderSaves(files, folderName, entries, 'Import', importDropOne);
 }
 
-async function importDropOne(files, folderName, isPS4 = false) {
+async function importDropOne(files, folderName, isPS4 = false, expected = null) {
   /* Check for sce_sys/param.sfo in the dropped files */
   let hasSfo = false;
   for (const f of files) {
@@ -3360,6 +3551,9 @@ async function importDropOne(files, folderName, isPS4 = false) {
   /* Check if save already exists */
   const r = await fetch('/api/import_check?uid=' + encodeURIComponent(curUid));
   const d = await r.json();
+  if (d.error) throw new Error(d.error);
+  if (expected && (d.title_id !== expected.title || d.dir_name !== expected.slot))
+    throw new Error('The mounted save does not match the selected title and slot.');
   if (d.exists) {
     const ok = await showConfirmModal(t('confirm.overwrite_save', 'This will overwrite an existing save. Are you sure?'));
     if (!ok) {

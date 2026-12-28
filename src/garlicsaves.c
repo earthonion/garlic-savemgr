@@ -1,4 +1,4 @@
-/* GarlicSaves backup-only client. No device proof or signed URL is sent to the UI. */
+/* GarlicSaves backup and Save DB client. No device proof or signed URL is sent to the UI. */
 #include "garlicsaves.h"
 #include "json_escape.h"
 #include <ctype.h>
@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#define DB_DEVICE "/api/v1/savedb/device/"
+#define DB_API "/api/v1/savedb/console/"
 #define GS_DEVICE "/api/v1/cloud/device/"
 #define GS_API "/api/v1/cloud/console/"
 #define GS_PART (32U * 1024U * 1024U)
@@ -19,7 +21,7 @@
 #endif
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static char pending[44], pending_uid[9];
+static char pending[44], pending_uid[11];
 
 static int valid_hex(const char *s, size_t n) {
     if (!s || strlen(s) != n) return 0;
@@ -53,8 +55,9 @@ static int string_value(const char *p, char *out, size_t cap) {
     return 0;
 }
 
+/* Save DB uses a separate local credential and a distinct server-side scope. */
 static int key_path(const char *uid, char path[128]) {
-    if (!valid_hex(uid, 8)) return -1;
+    if (!valid_hex(uid, 8) && (strncmp(uid, "db", 2) || !valid_hex(uid + 2, 8))) return -1;
     int n = snprintf(path, 128, GS_FOLDER "/.garlicsaves-%s", uid);
     return n > 0 && n < 128 ? 0 : -1;
 }
@@ -89,9 +92,9 @@ static int api(const char *endpoint, const char *proof, const char *body, char *
     int status = gs_https(GS_HOST, body ? "POST" : "GET", endpoint, proof, body, NULL, 0,
                           NULL, NULL, -1, reply, err, cap);
     if (status >= 200 && status < 300) return status;
-    if (status == 401 && !strcmp(endpoint, GS_API "disconnect")) return 200;
+    if (status == 401 && (!strcmp(endpoint, GS_API "disconnect") || !strcmp(endpoint, DB_API "disconnect"))) return 200;
     if (status == 401) snprintf(err, cap, "Device revoked. Disconnect and reconnect GarlicSaves.");
-    else if (status == 404) snprintf(err, cap, "Backup unavailable or account is not eligible.");
+    else if (status == 404) snprintf(err, cap, "Save unavailable or account is not eligible.");
     else if (status == 403) snprintf(err, cap, "Authorization denied or access is read-only.");
     else if (status == 410) snprintf(err, cap, "Code expired. Connect again.");
     else if (status == 429) snprintf(err, cap, "Too many attempts. Try again later.");
@@ -106,7 +109,7 @@ static int connect_device(const char *uid, char **json, char *err, size_t cap) {
         snprintf(err, cap, "Disconnect this console user first.");
         return -1;
     }
-    if (api(GS_DEVICE "code", NULL, "{}", &reply, err, cap) < 0) {
+    if (api(strlen(uid) == 10 ? DB_DEVICE "code" : GS_DEVICE "code", NULL, "{}", &reply, err, cap) < 0) {
         free(reply);
         return -1;
     }
@@ -119,7 +122,7 @@ static int connect_device(const char *uid, char **json, char *err, size_t cap) {
         return -1;
     }
     memcpy(pending, proof, sizeof(proof));
-    memcpy(pending_uid, uid, sizeof(pending_uid));
+    snprintf(pending_uid, sizeof(pending_uid), "%s", uid);
     char buf[80];
     snprintf(buf, sizeof(buf), "{\"code\":\"%s\"}", code);
     *json = strdup(buf);
@@ -133,7 +136,7 @@ static int poll_device(const char *uid, char **json, char *err, size_t cap) {
     }
     char body[80], *reply = NULL, status[24], scope[16];
     snprintf(body, sizeof(body), "{\"device_code\":\"%s\"}", pending);
-    int result = api(GS_DEVICE "token", NULL, body, &reply, err, cap);
+    int result = api(strlen(uid) == 10 ? DB_DEVICE "token" : GS_DEVICE "token", NULL, body, &reply, err, cap);
     if (result == 202) {
         free(reply);
         *json = strdup("{\"pending\":true}");
@@ -141,7 +144,7 @@ static int poll_device(const char *uid, char **json, char *err, size_t cap) {
     }
     if (result == 200 && !string_value(field(reply, "status"), status, sizeof(status)) &&
         !strcmp(status, "authorized") && !string_value(field(reply, "scope"), scope, sizeof(scope)) &&
-        !strcmp(scope, "backups")) {
+        !strcmp(scope, strlen(uid) == 10 ? "savedb" : "backups")) {
         if (save_proof(uid) == 0) *json = strdup("{\"connected\":true}");
         else snprintf(err, cap, "Could not save console authorization.");
     }
@@ -178,10 +181,29 @@ static int download(const char *proof, const char *id, int sock, char *err, size
                     sock, NULL, err, cap) == 200 ? 0 : -1;
 }
 
+static int savedb_download(const char *proof, const char *selection, int sock, char *err, size_t cap) {
+    size_t n = strspn(selection, "0123456789");
+    if (!n || n > 15 || selection[n] != ':' || strlen(selection + n + 1) != 9) return -1;
+    const char *title = selection + n + 1;
+    if ((strncmp(title, "PPSA", 4) && strncmp(title, "CUSA", 4)) ||
+        strspn(title + 4, "0123456789") != 5) return -1;
+    char path[112];
+    snprintf(path, sizeof(path), DB_API "download?id=%.*s&title_id=%s", (int)n, selection, title);
+    return gs_https(GS_HOST, "GET", path, proof, NULL, NULL, 0, NULL, NULL,
+                    sock, NULL, err, cap) == 200 ? 0 : -1;
+}
+
 int gs_action(const char *action, const char *uid, const char *id, int sock,
               char **json, char *err, size_t cap) {
     *json = NULL;
     if (!valid_hex(uid, 8)) return -1;
+    int savedb = !strncmp(action, "db", 2);
+    char db_uid[11];
+    if (savedb) {
+        snprintf(db_uid, sizeof(db_uid), "db%s", uid);
+        uid = db_uid;
+        action += 2;
+    }
     if (!strcmp(action, "connect") || !strcmp(action, "poll") || !strcmp(action, "disconnect")) {
         if (pthread_mutex_trylock(&lock)) {
             snprintf(err, cap, "Another connection is in progress.");
@@ -198,7 +220,7 @@ int gs_action(const char *action, const char *uid, const char *id, int sock,
             }
             char proof[44] = {0}, *reply = NULL;
             if (read_proof(uid, proof) == 0 &&
-                api(GS_API "disconnect", proof, "{}", &reply, err, cap) < 0) {
+                api(savedb ? DB_API "disconnect" : GS_API "disconnect", proof, "{}", &reply, err, cap) < 0) {
                 free(reply);
                 memset(proof, 0, sizeof(proof));
                 pthread_mutex_unlock(&lock);
@@ -216,19 +238,20 @@ int gs_action(const char *action, const char *uid, const char *id, int sock,
     char proof[44] = {0};
     int result = -1;
     if (read_proof(uid, proof)) {
-        if (!strcmp(action, "list")) {
+        if (!strcmp(action, savedb ? "catalog" : "list")) {
             *json = strdup("{\"connected\":false}");
             return *json ? 0 : -1;
         }
         snprintf(err, cap, "Link this PS5 user to GarlicSaves first.");
-    } else if (!strcmp(action, "list")) {
-        result = api(GS_API "list", proof, NULL, json, err, cap) < 0 ? -1 : 0;
+    } else if (!strcmp(action, savedb ? "catalog" : "list")) {
+        result = api(savedb ? DB_API "catalog" : GS_API "list", proof, savedb ? id : NULL,
+                     json, err, cap) < 0 ? -1 : 0;
         if (result) {
             free(*json);
             *json = NULL;
         }
     } else if (!strcmp(action, "download")) {
-        result = download(proof, id, sock, err, cap);
+        result = savedb ? savedb_download(proof, id, sock, err, cap) : download(proof, id, sock, err, cap);
     }
     memset(proof, 0, sizeof(proof));
     return result;

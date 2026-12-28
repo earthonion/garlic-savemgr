@@ -185,6 +185,10 @@ static int gd_read_response(gd_tls_t *t, gd_resp_t *resp, size_t limit, int stre
         chunked = 1;
 
     if (stream_fd >= 0) {
+        if (resp->status == 401) {
+            snprintf(err, err_sz, "Device revoked. Disconnect and reconnect GarlicSaves.");
+            return -1;
+        }
         if (resp->status != 200 || chunked || content_len <= 0 || (uint64_t)content_len > GS_RESTORE_LIMIT) {
             snprintf(err, err_sz, "Download unavailable or too large for browser import");
             return -1;

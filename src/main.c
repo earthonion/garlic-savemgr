@@ -5300,7 +5300,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
         return;
     }
     const char *start = url + sizeof("/api/cloud/garlicsaves/") - 1;
-    char action[16] = {0}, uid[16] = {0}, id[40] = {0}, err[256] = {0}, *json = NULL;
+    char action[16] = {0}, uid[16] = {0}, id[1024] = {0}, err[256] = {0}, *json = NULL;
     size_t count = strcspn(start, "?");
     if (count < sizeof(action)) memcpy(action, start, count);
     url_query_param(url, "uid", uid, sizeof(uid));
