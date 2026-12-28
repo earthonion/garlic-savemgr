@@ -10,6 +10,12 @@ PS5 save decrypt/encrypt/browse with embedded web UI.
 
 The interface follows your browser's language preferences. Choose a language under **Settings → Interface Language** to override the default for this browser. The GarlicSaves backup, restore and Save DB screens support English, Simplified and Traditional Chinese, Spanish, Brazilian Portuguese, French, German, Italian, Russian, Japanese, Korean, Arabic, Turkish, Polish, Indonesian and Hindi. Some older screens fall back to English.
 
+## Android app
+
+[GarlicSaveMgr for Android](android/README.md) connects to a running SaveMgr
+instance on your PS5. Use the [Android release](https://github.com/earthonion/garlic-savemgr/releases/tag/android-v2.0.2)
+to install the app on Android 10 or newer.
+
 ## Local UI tests
 
 The Playwright suite mocks the native API and checks ZIP encryption, SFO geometry recovery, and import success/error reporting. Run it locally with Node.js 18 or newer:
