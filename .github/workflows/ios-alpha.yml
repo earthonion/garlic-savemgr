@@ -2,18 +2,20 @@ name: iOS alpha
 on:
   push:
     tags: [ios-v0.1.0-alpha.1]
+    branches: [ios-alpha]
+    paths: ['.github/workflows/ios-alpha.yml']
   workflow_dispatch:
     inputs:
       runner:
         description: macOS runner
         type: choice
-        options: [macos-latest, macos-15]
-        default: macos-latest
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
