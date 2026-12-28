@@ -233,9 +233,9 @@ private struct ContentView: View {
         let rows = catalog ? online?.entries ?? [] : (online?.backups ?? []).filter { $0.state == "ready" }
         return List {
             if online?.connected == false {
-                if let code {
-                    Text(code).font(.title2.monospaced())
-                    if let url = URL(string: "https://garlicsaves.com/device?code=" + code) {
+                if let approvalCode = code {
+                    Text(approvalCode).font(.title2.monospaced())
+                    if let url = URL(string: "https://garlicsaves.com/device?code=" + approvalCode) {
                         Link("Approve on GarlicSaves", destination: url)
                     }
                     Button("Check approval") {

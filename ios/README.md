@@ -1,4 +1,4 @@
-# GarlicSaveMgr for iPhone · 0.1.0-alpha.1
+# GarlicSaveMgr for iPhone · 0.1.0-alpha.2
 
 This is an **untested alpha** for iOS 16 or newer. Keep a separate backup of your saves.
 The unsigned IPA is intended for personal signing with AltStore Classic. Install it

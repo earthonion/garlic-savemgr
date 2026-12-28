@@ -17,6 +17,6 @@ xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -O -sdk "$sdk" \
 plutil -lint "$app/Info.plist"
 xcrun vtool -show-build "$app/GarlicSaveMgr"
 test "$(lipo -archs "$app/GarlicSaveMgr")" = arm64
-output="$PWD/GarlicSaveMgr-iOS-0.1.0-alpha.1.ipa"
+output="$PWD/GarlicSaveMgr-iOS-0.1.0-alpha.2.ipa"
 (cd "$work" && zip -q -r "$output" Payload)
 unzip -t "$output"
