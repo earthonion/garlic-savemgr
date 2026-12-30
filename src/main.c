@@ -2145,6 +2145,20 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
              memcpy(&info->system_blocks, val, n >= 8 ? 8 : 4);
          else if (strcmp(key, "PARAMS") == 0 || strcmp(key, "USER_PARAM") == 0) {
              if (n >= 4) memcpy(&info->user_param, val, 4);
+             if (strcmp(key, "PARAMS") == 0) {
+                 /* Prefer the explicit game ID. Older saves may only have the first ID. */
+                 const size_t offsets[] = {0x38, 0x2C};
+                 for (size_t j = 0; j < 2; j++) {
+                     size_t off = offsets[j];
+                     if (n < off + 9 || memcmp(val + off, "PPSA", 4) != 0) continue;
+                     if (n > off + 9 && val[off + 9] != 0) continue;
+                     size_t digit = 4;
+                     while (digit < 9 && val[off + digit] >= '0' && val[off + digit] <= '9') digit++;
+                     if (digit != 9) continue;
+                     memcpy(info->game_title_id, val + off, 9);
+                     break;
+                 }
+             }
          }
          else if (strcmp(key, "ACCOUNT_ID") == 0 && n >= 8)
              memcpy(&info->account_id, val, 8);
@@ -2155,9 +2169,6 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          else if (strcmp(key, "SAVEDATA_LIST_PARAM") == 0 && n >= 4) {
              memcpy(&info->list_param, val, 4);
              info->has_list_param = 1;
-         }
-         else if (strcmp(key, "CATEGORY") == 0) {
-             /* game_title_id from CATEGORY not needed, use title_id */
          }
      }
      /* Fall back to the legacy PARAMS field only when the SFO has no
@@ -3222,6 +3233,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          uint8_t cd[46]; memset(cd, 0, 46);
          cd[0]=0x50; cd[1]=0x4b; cd[2]=0x01; cd[3]=0x02;
          cd[4]=20; cd[6]=20;
+         cd[8]=0x08; /* Match the local header's data descriptor flag. */
          memcpy(cd+16, &e->crc, 4);
          memcpy(cd+20, &e->size, 4);
          memcpy(cd+24, &e->size, 4);
@@ -8795,12 +8807,12 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  if (db_exists) {
                      snprintf(sql, sizeof(sql),
                          "UPDATE savedata SET main_title='%s', mtime='%s', account_id=%lld, user_id=%u, is_broken=0, "
-                         "blocks=%llu, free_blocks=%llu, size_kib=%llu, system_blocks=%llu "
+                         "blocks=%llu, free_blocks=%llu, size_kib=%llu, system_blocks=%llu, game_title_id='%s' "
                          "WHERE title_id='%s' AND dir_name='%s'",
                          esc_title, mtime, (long long)(int64_t)aid_val, uid,
                          (unsigned long long)import_usage.blocks,(unsigned long long)import_usage.free_blocks,
                          (unsigned long long)import_usage.size_kib,(unsigned long long)import_usage.system_blocks,
-                         sfo.title_id, sfo.dir_name);
+                         sfo.game_title_id, sfo.title_id, sfo.dir_name);
                  } else {
                      snprintf(sql, sizeof(sql),
                          "INSERT INTO savedata (title_id, dir_name, main_title, sub_title, detail,"
@@ -8811,7 +8823,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                          sfo.title_id, sfo.dir_name, esc_title,
                          sfo.list_param, (unsigned long long)import_usage.blocks,(unsigned long long)import_usage.free_blocks,
                          (unsigned long long)import_usage.size_kib,mtime,
-                         (long long)(int64_t)aid_val, uid, sfo.title_id,(unsigned long long)import_usage.system_blocks);
+                         (long long)(int64_t)aid_val, uid, sfo.game_title_id,(unsigned long long)import_usage.system_blocks);
                  }
                  ret = sqlite3_exec(db, sql, NULL, 0, &err_msg);
                  if (ret != SQLITE_OK) { printf("[GarlicMgr] import_usb: DB error: %s\n", err_msg); sqlite3_free(err_msg); }
@@ -9267,12 +9279,12 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              if (db_exists) {
                  snprintf(sql, sizeof(sql),
                      "UPDATE savedata SET main_title='%s', mtime='%s', account_id=%lld, user_id=%u, is_broken=0, "
-                         "blocks=%llu, free_blocks=%llu, size_kib=%llu, system_blocks=%llu "
+                         "blocks=%llu, free_blocks=%llu, size_kib=%llu, system_blocks=%llu, game_title_id='%s' "
                      "WHERE title_id='%s' AND dir_name='%s'",
                      esc_title, mtime, (long long)(int64_t)aid_val, uid,
                      (unsigned long long)import_usage.blocks,(unsigned long long)import_usage.free_blocks,
                      (unsigned long long)import_usage.size_kib,(unsigned long long)import_usage.system_blocks,
-                     sfo.title_id, sfo.dir_name);
+                     sfo.game_title_id, sfo.title_id, sfo.dir_name);
              } else {
                  snprintf(sql, sizeof(sql),
                      "INSERT INTO savedata (title_id, dir_name, main_title, sub_title, detail,"
@@ -9283,7 +9295,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                      sfo.title_id, sfo.dir_name, esc_title,
                      sfo.list_param, (unsigned long long)import_usage.blocks,(unsigned long long)import_usage.free_blocks,
                      (unsigned long long)import_usage.size_kib,mtime,
-                     (long long)(int64_t)aid_val, uid, sfo.title_id,(unsigned long long)import_usage.system_blocks);
+                     (long long)(int64_t)aid_val, uid, sfo.game_title_id,(unsigned long long)import_usage.system_blocks);
              }
              ret = sqlite3_exec(db, sql, NULL, 0, &err_msg);
              if (ret != SQLITE_OK) {
@@ -9403,6 +9415,8 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              http_json(sock, "{\"error\":\"param.sfo missing TITLE_ID or SAVEDATA_DIRECTORY\"}");
              return;
          }
+         if (!sfo.game_title_id[0])
+             snprintf(sfo.game_title_id, sizeof(sfo.game_title_id), "%s", sfo.title_id);
          /* Detect PS4 vs PS5 from SFO FORMAT field: "obs"=PS4, "ppr"=PS5 */
          g_enc_ps4 = sfo_is_ps4(&sfo, g_enc_ps4);
          printf("[GarlicMgr] import: title_id=%s dir=%s title=%s blocks=%llu FORMAT=%s %s\n",
@@ -9672,13 +9686,13 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              snprintf(sql, sizeof(sql),
                  "UPDATE savedata SET main_title='%s', sub_title='%s', detail='%s',"
                  "is_broken=0, user_param=%u, blocks=%llu, free_blocks=%llu, size_kib=%llu, system_blocks=%llu,"
-                 "mtime='%s', account_id=%lld, user_id=%u "
+                 "mtime='%s', account_id=%lld, user_id=%u, game_title_id='%s' "
                  "WHERE title_id='%s' AND dir_name='%s'",
                  esc_title, esc_sub, esc_detail,
                  sfo.list_param,(unsigned long long)import_usage.blocks,(unsigned long long)import_usage.free_blocks,
                  (unsigned long long)import_usage.size_kib,(unsigned long long)import_usage.system_blocks,
                  mtime, (long long)(int64_t)aid_val, uid,
-                 sfo.title_id, sfo.dir_name);
+                 sfo.game_title_id, sfo.title_id, sfo.dir_name);
          } else {
              snprintf(sql, sizeof(sql),
                  "INSERT INTO savedata (title_id, dir_name, main_title, sub_title, detail,"
@@ -9734,7 +9748,8 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          char **allocs = malloc(g_save_count * sizeof(char*));
          int nfiles = 0, nallocs = 0;
          for (int i = 0; i < g_save_count; i++) {
-             if (strcmp(g_saves[i].title_id, tid) != 0 || !save_matches_profile(&g_saves[i], uid)) continue;
+             if (strcmp(g_saves[i].title_id, tid) != 0 || g_saves[i].is_usb ||
+                !save_matches_profile(&g_saves[i], uid)) continue;
              struct stat fst;
              if (stat(g_saves[i].path, &fst) < 0) continue;
              zfiles[nfiles].path = g_saves[i].path;
@@ -9813,7 +9828,8 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          int *indices = malloc(g_save_count * sizeof(int));
          int nidx = 0;
          for (int i = 0; i < g_save_count; i++)
-             if (strcmp(g_saves[i].title_id, tid) == 0 && save_matches_profile(&g_saves[i], uid))
+             if (strcmp(g_saves[i].title_id, tid) == 0 && !g_saves[i].is_usb &&
+                save_matches_profile(&g_saves[i], uid))
                  indices[nidx++] = i;
 
          if (nidx == 0) {

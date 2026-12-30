@@ -1,7 +1,19 @@
 #include <assert.h>
 #include <stdio.h>
 
+#include <errno.h>
+#include <sys/stat.h>
+
+static int fail_stat;
+static int test_fstat(int fd, struct stat *info) {
+    if (!fail_stat) return fstat(fd, info);
+    errno = EIO;
+    return -1;
+}
+
+#define fstat test_fstat
 #include "file_copy.h"
+#undef fstat
 
 static void put(const char *path, const char *data, size_t n) {
     FILE *f = fopen(path, "wb");
@@ -31,6 +43,12 @@ int main(void) {
     expect("slot", "only copy", 9);
     assert(link("slot", "alias") == 0);
     assert(copy_file("slot", "alias") == -6);
+    expect("slot", "only copy", 9);
+
+    /* A failed identity check must never truncate the only copy. */
+    fail_stat = 1;
+    assert(copy_file("slot", "alias") == -6 && errno == EIO);
+    fail_stat = 0;
     expect("slot", "only copy", 9);
 
     /* Normal copies still create, and still shrink a longer destination. */

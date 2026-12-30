@@ -162,7 +162,7 @@ test('batch decrypt preserves HTOS folders without duplicate root sidecars', asy
     return Array.from(new Uint8Array(await archive.build().arrayBuffer()));
   }, { first: Array.from(first), second: Array.from(second) });
   expect(zipNames(Buffer.from(output)).sort()).toEqual([
-    'chives.json', 'sdimg_DATA/chives.dat', 'sdimg_DATA/sce_sys/param.sfo',
+    'sdimg_DATA/chives.dat', 'sdimg_DATA/chives.json', 'sdimg_DATA/sce_sys/param.sfo',
     'sdimg_DATA_2/chives.dat', 'sdimg_DATA_2/chives.json', 'sdimg_DATA_2/sce_sys/param.sfo',
   ]);
 });
@@ -200,7 +200,9 @@ for (const legacy of [false, true]) {
     await openEncrypt(page);
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button', { name: 'Browse ZIP', exact: true }).click();
-    await (await chooser).setFiles({ name: 'ff.zip', mimeType: 'application/zip', buffer: Buffer.from('zip') });
+    await (await chooser).setFiles({ name: 'ff.zip', mimeType: 'application/zip', buffer: storedZip([
+      ['PS5IMAGE', 'image'], ['sce_sys/param.sfo', makeSfo(0x0004, 8)],
+    ]) });
     await expect(page.locator('#encryptSelection')).toContainText('1 ZIP archive(s): ff.zip');
     const downloaded = page.waitForEvent('download');
     await page.locator('#encryptSelection').getByRole('button', { name: 'Encrypt', exact: true }).click();
@@ -357,12 +359,12 @@ test('decrypted folder import passes SFO geometry into PFS creation', async ({ p
       result._path = name;
       return result;
     };
-    await importDrop([
+    await importEncrypted([
       file('ff/chives.json', chives),
       file('ff/sce_sys/param.sfo', sfo),
       file('ff/sce_sys/keystone', keystone),
       file('ff/ue4savegame.dpx.sav', payload),
-    ], 'ff', null);
+    ]);
   }, {
     sfo: makeSfo(0x0004, 8).toString('base64'),
     chives: Buffer.from(JSON.stringify(oldChives)).toString('base64'),
@@ -453,12 +455,32 @@ test('encrypted multi-save ZIP imports each raw PS5 image separately', async ({ 
     await importEncrypted([new File([new Uint8Array(zip)], 'Grand_Theft_Auto_VI_PPSA38500_enc.zip', {type: 'application/zip'})]);
   }, Array.from(storedZip([
     ['sdimg_SAVEDATASARC0000', Buffer.alloc(128, 2)],
-    ['sdimg_SAVEDATASARC0001', Buffer.alloc(256, 3)],
-    ['sdimg_sce_sdmemory', Buffer.alloc(512, 4)],
+    ['sdimg_SAVEDATASARC0001', Buffer.alloc(256, 2)],
+    ['sdimg_sce_sdmemory', Buffer.alloc(512, 2)],
   ])));
   expect(imported).toHaveLength(3);
   expect(decryptedCreateCalls).toBe(0);
   await expect(page.locator('#log')).toContainText('Import: 3 succeeded, 0 failed, 0 skipped');
+});
+
+test('import skips a matching backup only inside the same archive', async ({ page }) => {
+  const imported = [];
+  await openApp(page, {
+    '/api/import_encrypted': async route => {
+      imported.push(route.request().postDataBuffer()[1]);
+      await json(route, { ok: true, title_id: 'PPSA38500', dir_name: 'DATA', match: true, exists: false });
+    },
+    '/api/import_finish': route => json(route, { ok: true, title_id: 'PPSA38500', dir_name: 'DATA' }),
+  });
+  const slot = marker => Buffer.from([2, marker]);
+  const archives = [
+    storedZip([['sdimg_DATA', slot(1)], ['sdimg_sce_bu_DATA', slot(2)]]),
+    storedZip([['sdimg_sce_bu_DATA', slot(3)]]),
+  ];
+  await page.evaluate(async zips => {
+    await importEncrypted(zips.map((zip, i) => new File([new Uint8Array(zip)], i + '.zip')));
+  }, archives.map(zip => Array.from(zip)));
+  expect(imported).toEqual([1, 3]);
 });
 
 test('automatic-backup format defaults to encrypted and survives save', async ({ page }) => {

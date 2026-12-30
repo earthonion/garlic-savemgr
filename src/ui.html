@@ -1156,50 +1156,31 @@ function setupDZ(id, fn) {
 }
 
 /* ── Folder drag & drop zone setup ────────────────── */
-function setupFolderDZ(id, fn) {
-  const el = $(id);
+function setupSaveDZ(fn) {
+  const el = $('dz');
   if (!el) return;
   el.ondragover = e => { e.preventDefault(); el.classList.add('over') };
   el.ondragleave = e => { e.preventDefault(); el.classList.remove('over') };
   el.ondrop = async e => {
     e.preventDefault(); el.classList.remove('over');
-    const items = e.dataTransfer.items;
-    if (!items || !items.length) return;
-    const entries = [];
-    for (let i = 0; i < items.length; i++) {
-      const entry = items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
-      if (entry) entries.push(entry);
+    let files = Array.from(e.dataTransfer.files);
+    const entries = Array.from(e.dataTransfer.items || [], i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+    if (entries.some(x => x.isDirectory)) {
+      const lists = await Promise.all(entries.map(x => readEntryRecursive(x, '')));
+      lists.forEach((l, i) => { if (!l.length) log(entries[i].name + ': ' + t('file.folder_empty', 'Folder is empty'), 'err'); });
+      files = lists.flat();
     }
-    if (entries.some(entry => entry.isDirectory)) {
-      if (entries.some(entry => !entry.isDirectory)) {
-        log(t('encrypt.separate_folders', 'Drop save folders separately from loose files'), 'err'); return;
-      }
-      fn([], '', entries);
-    } else if (e.dataTransfer.files.length) {
-      fn(Array.from(e.dataTransfer.files));
-    }
+    if (files.length) fn(files);
   };
-  const b = el.querySelector('.bbtn');
-  if (b) b.onclick = e => {
+  el.querySelectorAll('.bbtn').forEach(b => b.onclick = e => {
     e.stopPropagation();
     const i = document.createElement('input');
-    i.type = 'file'; i.webkitdirectory = true;
-    i.onchange = () => {
-      if (i.files.length) {
-        const prefix = i.files[0].webkitRelativePath.split('/')[0];
-        fn(Array.from(i.files), prefix);
-      }
-    };
+    i.type = 'file';
+    if (b.dataset.pick === 'folder') i.webkitdirectory = true; else i.multiple = true;
+    if (b.dataset.pick === 'zip') i.accept = '.zip,application/zip';
+    i.onchange = () => { if (i.files.length) fn(Array.from(i.files)) };
     i.click();
-  };
-  const zipButton = el.querySelector('.zipbtn');
-  if (zipButton) zipButton.onclick = e => {
-    e.stopPropagation();
-    const i = document.createElement('input');
-    i.type = 'file'; i.accept = '.zip,application/zip'; i.multiple = true;
-    i.onchange = () => { if (i.files.length) fn(Array.from(i.files)); };
-    i.click();
-  };
+  });
 }
 
 /* ── Recursively read folder entries ──────────────── */
@@ -1612,10 +1593,12 @@ function renderCt() {
     c.className = 'ct ctr';
     c.innerHTML =
       '<div class="drop" id="dz">'
-      + '<div class="dlbl">' + t('drop.decrypt', 'Drag & drop encrypted save file') + '</div>'
+      + '<div class="dlbl">' + t('drop.decrypt', 'Drag & drop encrypted saves: files, folders or ZIPs') + '</div>'
       + '<div style="font-size:11px;color:var(--dm);margin:6px 0">' + t('drop.ps4_pair', 'PS4: drop save image + .bin key together') + '</div>'
-      + '<button class="bbtn">' + t('drop.browse_files', 'Browse Files') + '</button></div>';
-    setupDZ('dz', decDrop);
+      + '<button class="bbtn">' + t('drop.browse_files', 'Browse Files') + '</button> '
+      + '<button class="bbtn" data-pick="folder">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
+      + '</div>';
+    setupSaveDZ(decDrop);
 
   } else if (tab === 'encrypt') {
     c.className = 'ct ctr';
@@ -1629,32 +1612,35 @@ function renderCt() {
       + '<div style="font-size:11px;color:var(--dm);margin-bottom:16px">' + t('encrypt.account_help', 'Blank keeps the original Account ID. Resign reads the user currently active on the PS5.') + '</div>'
       + '<div class="drop" id="dz">'
       + '<div class="dlbl">' + t('drop.encrypt', 'Choose or drop save folders or ZIP archives, then press Encrypt.') + '</div>'
-      + '<button class="bbtn">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
-      + '<button class="bbtn zipbtn">' + t('drop.browse_zip', 'Browse ZIP') + '</button></div>'
+      + '<button class="bbtn" data-pick="folder">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
+      + '<button class="bbtn zipbtn" data-pick="zip">' + t('drop.browse_zip', 'Browse ZIP') + '</button>'
+      + '</div>'
       + '<div style="margin-top:16px" id="encryptSelection">'
       + '<div class="dlbl">' + (encryptPendingSelection ? esc(encryptSelectionLabel(encryptPendingSelection)) : t('encrypt.no_selection', 'No save folder or ZIP selected')) + '</div>'
       + '<button class="bbtn" style="margin:8px" onclick="startEncryptSelection()" ' + (encryptPendingSelection ? '' : 'disabled') + '>' + t('nav.encrypt', 'Encrypt') + '</button>'
       + (encryptPendingSelection ? '<button class="bbtn" onclick="clearEncryptSelection()">' + t('encrypt.clear_selection', 'Clear selection') + '</button>' : '') + '</div>';
-    setupFolderDZ('dz', encDrop);
+    setupSaveDZ(encDrop);
 
   } else if (tab === 'resign') {
     c.className = 'ct ctr';
     c.innerHTML =
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">'
       + '<label style="font-size:12px;color:var(--dm);font-weight:600;text-transform:uppercase;letter-spacing:.5px">' + t('resign.new_account_id', 'New Account ID') + ':</label>'
-      + '<input id="raid" type="text" maxlength="16" placeholder="0000000000000000" '
+      + '<input id="raid" type="text" maxlength="18" placeholder="0000000000000000" '
       + 'style="background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:6px 10px;border-radius:8px;font-family:monospace;font-size:13px;width:170px">'
       + '</div>'
       + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:16px">'
       + '<label style="font-size:12px;color:var(--dm);font-weight:600;text-transform:uppercase;letter-spacing:.5px">' + t('resign.user_id', 'User ID') + ':</label>'
-      + '<input id="ruid" type="text" maxlength="8" placeholder="' + esc(t('resign.user_id_placeholder', 'optional (uses local user)')) + '" '
+      + '<input id="ruid" type="text" maxlength="10" placeholder="' + esc(t('resign.user_id_placeholder', 'optional (uses local user)')) + '" '
       + 'style="background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:6px 10px;border-radius:8px;font-family:monospace;font-size:13px;width:240px">'
       + '</div>'
       + '<div class="drop" id="dz">'
-      + '<div class="dlbl">' + t('drop.resign', 'Drag & drop encrypted save to resign') + '</div>'
+      + '<div class="dlbl">' + t('drop.resign', 'Drag & drop encrypted saves to resign: files, folders or ZIPs') + '</div>'
       + '<div style="font-size:11px;color:var(--dm);margin:6px 0">' + t('drop.ps4_pair', 'PS4: drop save image + .bin key together') + '</div>'
-      + '<button class="bbtn">' + t('drop.browse_files', 'Browse Files') + '</button></div>';
-    setupDZ('dz', resignDrop);
+      + '<button class="bbtn">' + t('drop.browse_files', 'Browse Files') + '</button> '
+      + '<button class="bbtn" data-pick="folder">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
+      + '</div>';
+    setupSaveDZ(resignDrop);
 
   } else if (tab === 'import') {
     c.className = 'ct ctr';
@@ -1664,8 +1650,8 @@ function renderCt() {
       + '<div class="drop" id="dz">'
       + '<div class="dlbl">' + t('drop.import', 'Drop a decrypted save folder, encrypted save file or ZIP archive to import') + '</div>'
       + '<div class="import-local-actions">'
-      + '<button class="bbtn" onclick="browseFolder()">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
-      + '<button class="bbtn" onclick="browseEncFile()">' + t('drop.browse_files', 'Browse File') + '</button></div>'
+      + '<button class="bbtn" data-pick="folder">' + t('drop.browse_folder', 'Browse Folder') + '</button>'
+      + '<button class="bbtn">' + t('drop.browse_files', 'Browse File') + '</button></div>'
       + '<details><summary>' + t('import.formats', 'Supported formats') + '</summary>'
       + '<p>' + t('import.folder_hint', 'Folder: must contain sce_sys/param.sfo') + '</p>'
       + '<p>' + t('import.zip_hint', 'ZIP: one or more decrypted save folders or encrypted PS5 save images') + '</p>'
@@ -1676,7 +1662,7 @@ function renderCt() {
       + '<button class="btn" onclick="onlineSource=\'savedb\';switchTab(\'online\')">'
       + t('import.browse_savedb', 'Browse Save DB') + '</button></div>'
       + '<div id="garlicRestore" aria-live="polite"></div></section>';
-    setupImportDZ('dz');
+    setupSaveDZ(importEncrypted);
 
   } else if (tab === 'online') {
     renderOnline();
@@ -2641,8 +2627,9 @@ async function fetchSaveResult(url, withMetadata = false) {
   return withMetadata ? {blob, warning} : blob;
 }
 
-async function downloadSaveResult(url, name) {
+async function downloadSaveResult(url, name, collect) {
   const {blob, warning} = await fetchSaveResult(url, true);
+  if (collect) { await collect(blob); return {warning}; }
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl; a.download = name;
@@ -2812,21 +2799,84 @@ async function runSaveBatchLegacy(files, label, process, prepare = collectEncryp
   }
 }
 
-function runFolderSaves(files, folderName, entries, label, process) {
-  return runSaveBatch(entries || files, label, save => process(save.files, save.folderName), async () => {
-    if (!entries) return [{imgFile: {name: folderName || t('encrypt.save_folder', 'Save folder')}, files, folderName}];
-    const saves = [];
-    for (const entry of entries) {
-      try {
-        const all = await readEntryRecursive(entry, '');
-        saves.push({imgFile: {name: entry.name}, files: all, folderName: entry.name,
-          error: all.length ? '' : t('file.folder_empty', 'Folder is empty')});
-      } catch (e) {
-        saves.push({imgFile: {name: entry.name}, error: e.message});
-      }
-    }
-    return saves;
+const savePath = f => (f._path || f.webkitRelativePath || f.name).replace(/\\/g, '/');
+
+function splitSaveFiles(files, extras = true) {
+  const all = Array.from(files), used = new Set(), up = p => p.replace(/[^/]*\/$/, '');
+  const side = /^(chives\.json|ps5(image|key|param|param_size))$/i;
+  let roots = [...new Set(all.map(savePath).filter(p => /(^|\/)sce_sys\/param\.sfo$/i.test(p)).map(p => p.slice(0, -17)))];
+  roots = roots.filter(r => !roots.some(o => o !== r && r.startsWith(o)));
+  const groups = roots.map(root => {
+    const own = all.filter(f => savePath(f).startsWith(root)), top = up(root);
+    const beside = extras && root && roots.filter(r => up(r) === top).length === 1
+      && !own.some(f => side.test(savePath(f).slice(root.length)))
+      ? all.filter(f => savePath(f).startsWith(top) && side.test(savePath(f).slice(top.length))) : [];
+    own.concat(beside).forEach(f => used.add(f));
+    const copy = (f, path) => Object.assign(new File([f], f.name, {type: f.type, lastModified: f.lastModified}), {_path: 'online-save/' + path});
+    return {
+      root, imgFile: {name: root.slice(0, -1).replace(/\//g, ' / ') || t('encrypt.save_folder', 'Save folder')},
+      folderName: root.split('/').slice(-2)[0].replace(/\.zip$/i, ''),
+      files: own.map(f => copy(f, savePath(f).slice(root.length))).concat(beside.map(f => copy(f, f.name)))
+    };
   });
+  return {groups, rest: all.filter(f => !used.has(f) && !(savePath(f).includes('/') && side.test(f.name)))};
+}
+
+async function gatherSaves(files, zip = '') {
+  const {groups, rest} = splitSaveFiles(files, !zip), saves = [...groups], images = [];
+  const top = p => p.includes('/') ? p.split('/')[0] : '', hit = new Set(groups.map(g => top(g.root)));
+  const none = () => t('transfer.no_image', 'No save image found');
+  const isImage = async f => {
+    if (/^sdimg_/i.test(f.name)) return true;
+    const v = new DataView(await f.slice(0, 16).arrayBuffer());
+    return v.byteLength === 16 && [1, 2].includes(v.getUint8(0)) && v.getUint32(8, true) === 20130315;
+  };
+  for (const f of rest) {
+    const path = savePath(f);
+    if (/\.zip$/i.test(f.name)) {
+      hit.add(top(path));
+      try {
+        if (zip) throw new Error(t('import.nested_zip', 'ZIP inside a ZIP: unzip the outer one first'));
+        const inside = await extractOnlineZip(f);
+        for (const x of inside) x._path = path + '/' + x._path;
+        const found = await gatherSaves(inside, f.name);
+        if (!found.length) throw new Error(none());
+        saves.push(...found);
+      } catch (e) { saves.push({imgFile: f, error: e.message}); }
+    } else if (!path.includes('/') || (/\.bin$/i.test(f.name) ? f.size === 96 : await isImage(f))) {
+      images.push(f); hit.add(top(path));
+    }
+  }
+  saves.push(...await collectEncryptedSaves(images));
+  if (!zip && !groups.some(g => !g.root))
+    for (const name of new Set(rest.map(f => top(savePath(f)))))
+      if (name && !hit.has(name)) saves.push({imgFile: {name}, error: none()});
+  return saves;
+}
+
+function ps4Loose(saves, zipOk) {
+  const later = s => s.isPS4 && !s.error && savePath(s.imgFile).includes('/') && !(zipOk && /\.zip\//i.test(savePath(s.imgFile)));
+  return saves.map(s => later(s) ? {...s, error: t('transfer.ps4_loose', 'PS4 saves only work here as loose files for now: drop the image and its .bin key')} : s);
+}
+
+async function encryptedSaves(files, message, zipOk) {
+  return ps4Loose(await gatherSaves(files), zipOk).map(s => s.files ? {imgFile: s.imgFile, error: message} : s);
+}
+
+async function storeZip(entries) {
+  const parts = [], dir = [], put = (n, ...set) => {
+    const v = new DataView(new ArrayBuffer(n));
+    for (const [at, x, short] of set) short ? v.setUint16(at, x, true) : v.setUint32(at, x, true);
+    return v.buffer;
+  };
+  let at = 0, cd = 0;
+  for (const [path, blob] of entries) {
+    const n = new TextEncoder().encode(path), z = blob.size, crc = onlineCRC(new Uint8Array(await blob.arrayBuffer()));
+    parts.push(put(30, [0, 0x04034b50], [4, 20, 1], [6, 0x800, 1], [14, crc], [18, z], [22, z], [26, n.length, 1]), n, blob);
+    dir.push(put(46, [0, 0x02014b50], [4, 20, 1], [6, 20, 1], [8, 0x800, 1], [16, crc], [20, z], [24, z], [28, n.length, 1], [42, at]), n);
+    at += 30 + n.length + z; cd += 46 + n.length;
+  }
+  return new Blob([...parts, ...dir, put(22, [0, 0x06054b50], [8, entries.length, 1], [10, entries.length, 1], [12, cd], [16, at])], {type: 'application/zip'});
 }
 
 /* ── Decrypt drop ──────────────────────────────────── */
@@ -2836,7 +2886,7 @@ function createDecryptArchive() {
   const parts = [], directory = [], folders = new Set();
   let offset = 0, count = 0;
   return {
-    async add(blob, folder) {
+    async add(blob, folder, key = '') {
       const tail = new DataView(await blob.slice(-22).arrayBuffer());
       if (tail.byteLength !== 22 || tail.getUint32(0, true) !== 0x06054b50)
         throw new Error(t('decrypt.zip_invalid', 'Invalid decrypted ZIP'));
@@ -2847,7 +2897,8 @@ function createDecryptArchive() {
       const cd = new DataView(await blob.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
       const base = folder.replace(/[\\/]/g, '_') || 'save';
       folder = base;
-      for (let suffix = 2; folders.has(folder.toLowerCase()); suffix++) folder = base + '_' + suffix;
+      const id = () => (folder + '/' + key).toLowerCase();
+      for (let suffix = 2; folders.has(id()); suffix++) folder = base + '_' + suffix;
       const newParts = [], newDirectory = [];
       let nextOffset = offset, pos = 0;
       for (let i = 0; i < entries; i++) {
@@ -2862,9 +2913,7 @@ function createDecryptArchive() {
         const path = new TextDecoder().decode(originalName);
         if (path.startsWith('/') || path.includes('\\') || path.split('/').some(p => p === '..' || p === '.'))
           throw new Error(t('decrypt.zip_path', 'Invalid decrypted ZIP path'));
-        const sidecar = /^(?:chives\.json|PS5PARAM|PS5PARAM_SIZE|PS5KEY|PS5IMAGE)$/i.test(path);
-        const outputPath = sidecar ? (folder === base ? path : folder + '/' + path)
-          : path.startsWith(base + '/') ? folder + path.slice(base.length) : folder + '/' + path;
+        const outputPath = path.startsWith(base + '/') ? folder + path.slice(base.length) : folder + '/' + path;
         const name = new TextEncoder().encode(outputPath);
         const local = new DataView(await blob.slice(localOffset, localOffset + 30).arrayBuffer());
         if (local.byteLength !== 30 || local.getUint32(0, true) !== 0x04034b50)
@@ -2873,6 +2922,7 @@ function createDecryptArchive() {
         if (dataOffset + size > cdOffset || name.length > 65535 || nextOffset + 30 + name.length + size > 0xffffffff)
           throw new Error(t('decrypt.zip_limits', 'Decrypted ZIP exceeds supported limits'));
         local.setUint16(6, 0x800, true);
+        new Uint8Array(local.buffer).set(new Uint8Array(cd.buffer, pos + 16, 12), 14);
         local.setUint16(26, name.length, true);
         local.setUint16(28, 0, true);
         const central = new DataView(cd.buffer.slice(pos, pos + 46));
@@ -2888,7 +2938,7 @@ function createDecryptArchive() {
       }
       parts.push(...newParts);
       directory.push(...newDirectory);
-      folders.add(folder.toLowerCase());
+      folders.add(id());
       offset = nextOffset;
       count += entries;
     },
@@ -2906,28 +2956,41 @@ function createDecryptArchive() {
   };
 }
 
+function saveCollector(suffix) {
+  let archive, count = 0, size = 0, part = 0;
+  const titles = new Set();
+  const flush = more => {
+    if (!count) return;
+    part++;
+    const name = (titles.size === 1 ? [...titles][0] : 'saves') + suffix + (more || part > 1 ? '_' + part : '') + '.zip';
+    dl(archive.build(), name);
+    log(t('decrypt.downloaded', 'Downloaded {name} ({count} saves)', {name, count}), 'ok');
+    archive = null; count = size = 0;
+  };
+  return {
+    finish: () => flush(false),
+    async add(blob, titleId, folder, key) {
+      if (size + blob.size > 5e8) flush(true);
+      archive = archive || createDecryptArchive();
+      await archive.add(blob, folder, key);
+      titles.add(/^(CUSA|PPSA)\d{5}$/.test(titleId) ? titleId : 'saves');
+      size += blob.size; count++;
+    }
+  };
+}
+
 async function decDrop(files) {
-  const archive = createDecryptArchive();
-  let completed = 0, titleId = '';
+  const out = saveCollector('_dec');
   return runSaveBatch(files, 'Decrypt', async (save, batch) => {
     const result = await decDropOne(save, batch);
-    if (batch) {
-      await archive.add(result.blob, save.imgFile.name);
-      if (!titleId && /^(CUSA|PPSA)\d{5}$/.test(result.titleId)) titleId = result.titleId;
-      completed++;
-    }
-  }, collectEncryptedSaves, () => {
-    if (completed) {
-      const name = (titleId || 'CUSAXXXXX') + '_dec.zip';
-      dl(archive.build(), name);
-      log(t('decrypt.downloaded', 'Downloaded {name} ({count} saves)', {name, count: completed}), 'ok');
-    }
-  });
+    if (batch) await out.add(result.blob, result.titleId, save.imgFile.name);
+  }, all => encryptedSaves(all, t('decrypt.already', 'This save is already decrypted'), true), out.finish);
 }
 
 async function decDropOne(save, batch) {
   const {imgFile, binFile, isPS4} = save;
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.uploading_decrypt', 'Uploading for decrypt...') + '</div></div>';
+  await unmountUploadedSave();
   /* For PS4, upload .bin key first */
   if (isPS4 && binFile) {
     await uploadSaveKey(binFile);
@@ -3017,32 +3080,30 @@ function rememberEncryptAccountId() {
   return encryptTargetAccountId;
 }
 
-function encryptSelectionLabel(selection) {
-  if (selection.zipFiles) return t('encrypt.zips_selected', '{count} ZIP archive(s): {names}', {
-    count: selection.zipFiles.length, names: selection.zipFiles.map(f => f.name).join(', ')
-  });
-  if (selection.entries) return t('encrypt.folders_selected', '{count} save folder(s): {names}', {
-    count: selection.entries.length, names: selection.entries.map(e => e.name).join(', ')
-  });
-  return t('encrypt.folder_selected', '{folder} — {count} file(s)', {
-    folder: selection.folderName || t('encrypt.save_folder', 'Save folder'), count: selection.files.length
-  });
+function encryptSelectionLabel({zipFiles, folders}) {
+  return [zipFiles.length && t('encrypt.zips_selected', '{count} ZIP archive(s): {names}', {
+    count: zipFiles.length, names: zipFiles.map(f => f.name).join(', ')
+  }), folders.length && t('encrypt.folders_selected', '{count} save folder(s): {names}', {
+    count: folders.length, names: folders.map(f => f.imgFile.name).join(', ')
+  })].filter(Boolean).join(' + ');
 }
 
 /* Choosing files is read-only. The explicit Encrypt button starts the job. */
-async function encDrop(files, folderName, entries) {
+function encDrop(files) {
   if (bsy || activeSaveTransfer || encryptResignDialog) return;
-  const selectedFiles = Array.from(files || []);
-  const selectedEntries = entries && entries.length ? Array.from(entries) : null;
-  if (!selectedFiles.length && !selectedEntries) { log(t('encrypt.selection_required', 'Choose a save folder or ZIP first'), 'err'); return; }
+  const {groups, rest} = splitSaveFiles(files || []), isZip = f => /\.zip$/i.test(f.name), zips = rest.filter(isZip);
+  if (!groups.length && !zips.length) {
+    log(t('encrypt.need_decrypted', 'No decrypted save found. Encrypt needs a folder with sce_sys/param.sfo in it, or a ZIP of one.'), 'err'); return;
+  }
+  const other = rest.filter(f => !isZip(f) && !savePath(f).includes('/'));
+  if (other.length) log(t('file.skipped', 'Skipped {name}', {name: other.map(f => f.name).join(', ')}), 'err');
   rememberEncryptAccountId();
-  if (!selectedEntries && !folderName && selectedFiles.length) {
-    const zips = selectedFiles.filter(f => /\.zip$/i.test(f.name));
-    if (zips.length !== selectedFiles.length) {
-      log(t('encrypt.separate_zips', 'Drop ZIP archives separately from loose save files'), 'err'); return;
-    }
-    encryptPendingSelection = {zipFiles: zips};
-  } else encryptPendingSelection = {files: selectedFiles, folderName: folderName || '', entries: selectedEntries};
+  const zipFiles = encryptPendingSelection?.zipFiles.slice() || [], folders = encryptPendingSelection?.folders.slice() || [];
+  const stamp = g => g.root + g.files.map(f => [f._path, f.size, f.lastModified]).join();
+  for (const z of zips)
+    if (!zipFiles.some(f => f.name === z.name && f.size === z.size && f.lastModified === z.lastModified)) zipFiles.push(z);
+  for (const g of groups) if (!folders.some(f => stamp(f) === stamp(g))) folders.push(g);
+  encryptPendingSelection = {zipFiles, folders};
   renderCt();
 }
 
@@ -3051,6 +3112,34 @@ function clearEncryptSelection() {
   rememberEncryptAccountId();
   encryptPendingSelection = null;
   renderCt();
+}
+
+async function prepareEncryptZips(files) {
+  const saves = [];
+  for (const imgFile of files) {
+    if (imgFile.files) { saves.push(imgFile); continue; }
+    let inside;
+    try { inside = await extractOnlineZip(imgFile); }
+    catch (e) { saves.push(e.big ? {imgFile} : {imgFile, error: e.message}); continue; }
+    for (const f of inside) f._path = imgFile.name + '/' + f._path;
+    const {groups} = splitSaveFiles(inside), [save] = groups;
+    const side = f => /^online-save\/(chives\.json|ps5[a-z_]+)$/i.test(f._path);
+    if (!save) saves.push({imgFile, error: t('encrypt.need_decrypted', 'No decrypted save found. Encrypt needs a folder with sce_sys/param.sfo in it, or a ZIP of one.')});
+    else if (groups.length === 1 && save.files.some(f => /^online-save\/ps5image$/i.test(f._path))) {
+      try {
+        const {titleId} = await detectEncryptPlatform(save.files);
+        const zip = await storeZip(save.files.map(f => [side(f) ? f.name : f._path, f]));
+        saves.push({imgFile: new File([zip], imgFile.name), titleId});
+      } catch (e) { saves.push({imgFile, error: e.message}); }
+    } else for (const [i, g] of groups.entries()) {
+      try {
+        if ((await detectEncryptPlatform(g.files)).isPS4)
+          g.folderName = imgFile.name.replace(/\.zip$/i, '') + (groups.length > 1 ? '_' + (i + 1) : '');
+      } catch (_) {}
+      saves.push(g);
+    }
+  }
+  return saves;
 }
 
 async function startEncryptSelection() {
@@ -3062,11 +3151,10 @@ async function startEncryptSelection() {
   encryptTargetAccountId = target;
   encryptPendingSelection = null;
   /* One reviewed target is captured for the entire batch. */
-  if (selection.zipFiles)
-    return runSaveBatch(selection.zipFiles, 'Encrypt', save => encZipDropOne(save, target),
-      async files => files.map(imgFile => ({imgFile})));
-  return runFolderSaves(selection.files, selection.folderName, selection.entries, 'Encrypt',
-    (all, name) => encDropOne(all, name, target));
+  const out = saveCollector('_enc');
+  return runSaveBatch([...selection.zipFiles, ...selection.folders], 'Encrypt', (save, batch) => save.files
+    ? encDropOne(save.files, save.folderName, target, batch && out.add)
+    : encZipDropOne(save, target, batch && out.add), prepareEncryptZips, out.finish);
 }
 
 function closeEncryptResignDialog() {
@@ -3253,7 +3341,7 @@ async function createPfsForFiles(totalSize, isPS4, metadata) {
   return d;
 }
 
-async function encZipDropOne(save, aidv) {
+async function encZipDropOne(save, aidv, collect) {
   const file = save.imgFile;
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('encrypt.upload_for_encryption', 'Uploading {name} for encryption...', {name: esc(file.name)}) + '</div></div>';
   let url = '/api/encrypt_upload';
@@ -3264,7 +3352,10 @@ async function encZipDropOne(save, aidv) {
   const d = JSON.parse(xhr.responseText);
   if (xhr.status !== 200 || !d.ok) throw new Error(garlicError(d.error) || t('encrypt.zip_failed', 'ZIP encryption failed'));
   const name = d.encrypted_name || file.name.replace(/\.zip$/i, '') + '_enc';
-  const downloaded = await downloadSaveResult('/api/encrypt_download?name=' + encodeURIComponent(name), name + '.zip');
+  const titleId = save.titleId || (/(CUSA|PPSA)\d{5}/.exec(file.name) || ['saves'])[0];
+  const downloaded = await downloadSaveResult('/api/encrypt_download?name=' + encodeURIComponent(name), name + '.zip',
+    collect && (blob => collect(blob, titleId, titleId, name)));
+  if (collect) return downloaded;
   log(downloaded.warning ? t('status.encrypted_download_warning', 'Encrypted save downloaded with a metadata compatibility warning') : t('status.encrypted_download_started', 'Encrypted save download started'),
     downloaded.warning ? 'warn' : 'ok');
   const warningHtml = downloaded.warning
@@ -3274,7 +3365,7 @@ async function encZipDropOne(save, aidv) {
   return downloaded;
 }
 
-async function encDropOne(files, folderName, aidv) {
+async function encDropOne(files, folderName, aidv, collect) {
   const {titleId, isPS4, savedataBlocks, systemBlocks} = await detectEncryptPlatform(files);
   const prepared = await preparePfsFiles(files, titleId, isPS4, {savedataBlocks, systemBlocks});
   files = prepared.files;
@@ -3311,10 +3402,12 @@ async function encDropOne(files, folderName, aidv) {
   /* Step 3: patch AID if provided, unmount, download encrypted */
   log(t('status.encrypting_download', 'Encrypting and downloading...'));
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.encrypting', 'Encrypting save...') + '</div></div>';
-  const name = prepared.encryptedName || (folderName || 'encrypted_save') + '_enc';
+  const name = prepared.encryptedName || (!isPS4 && /^sdimg_./i.test(folderName) ? folderName : (folderName || 'encrypted_save') + '_enc');
   let dlUrl = '/api/download_new?name=' + encodeURIComponent(name);
   if (aidv) dlUrl += '&aid=' + encodeURIComponent(aidv);
-  const downloaded = await downloadSaveResult(dlUrl, isPS4 ? (name + '_ps4.zip') : name + '.zip');
+  const downloaded = await downloadSaveResult(dlUrl, isPS4 ? (name + '_ps4.zip') : name + '.zip',
+    collect && (blob => collect(blob, titleId, titleId, name)));
+  if (collect) return downloaded;
   log(downloaded.warning ? t('status.encrypted_download_warning', 'Encrypted save downloaded with a metadata compatibility warning') : t('status.encrypted_download_started', 'Encrypted save download started'),
     downloaded.warning ? 'warn' : 'ok');
   const warningHtml = downloaded.warning
@@ -3336,13 +3429,18 @@ async function encDropOne(files, folderName, aidv) {
 /* ── Resign drop ───────────────────────────────────── */
 async function resignDrop(files) {
   if (bsy || !files.length) return;
-  const aidv = document.getElementById('raid').value.trim();
+  let aidv;
+  try { aidv = normalizeEncryptAccountId(document.getElementById('raid').value); }
+  catch (e) { log(e.message, 'err'); return; }
   if (!aidv) { log(t('resign.account_required', 'Enter new Account ID first'), 'err'); return; }
-  const uidv = document.getElementById('ruid') ? document.getElementById('ruid').value.trim() : '';
-  return runSaveBatch(files, 'Resign', (save, batch) => resignDropOne(save, batch, aidv, uidv));
+  const uidv = document.getElementById('ruid').value.trim().replace(/^0x/i, '');
+  if (uidv && !/^[0-9a-f]{8}$/i.test(uidv)) { log(t('resign.user_invalid', 'User ID must be 8 characters, like 1111b626'), 'err'); return; }
+  const out = saveCollector('_resigned');
+  return runSaveBatch(files, 'Resign', (save, batch) => resignDropOne(save, batch && out.add, aidv, uidv),
+    all => encryptedSaves(all, t('resign.decrypted', 'This save is decrypted. Use Encrypt with a Target Account ID instead')), out.finish);
 }
 
-async function resignDropOne(save, batch, aidv, uidv) {
+async function resignDropOne(save, collect, aidv, uidv) {
   const {imgFile, binFile, isPS4} = save;
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.uploading_resign', 'Uploading for resign...') + '</div></div>';
   /* For PS4, upload .bin key first */
@@ -3361,8 +3459,11 @@ async function resignDropOne(save, batch, aidv, uidv) {
   const d = JSON.parse(xhr.responseText);
   if (d.error) throw new Error(garlicError(d.error));
   log(t('resign.download_started', 'Resigned {size}, starting download...', {size: fmtB(d.size)}), 'ok');
-  const name = imgFile.name + '_resigned';
-  await downloadSaveResult('/api/resign_download?name=' + encodeURIComponent(name) + (isPS4 ? '&ps4=1' : ''), isPS4 ? (name + '.zip') : name);
+  if (isPS4) collect = null;
+  const name = imgFile.name + (collect ? '' : '_resigned'), title = (/(CUSA|PPSA)\d{5}/.exec(savePath(imgFile)) || ['saves'])[0];
+  await downloadSaveResult('/api/resign_download?name=' + encodeURIComponent(name) + (isPS4 ? '&ps4=1' : ''), isPS4 ? (name + '.zip') : name,
+    collect && (async blob => collect(await storeZip([[name, blob]]), title, title, name)));
+  if (collect) return;
   $('ct').innerHTML =
     '<div class="drop"><div class="dlbl">' + esc(name) + '<br>' + fmtB(d.size) + '</div>'
     + '<div style="color:#0f0">' + (isPS4 ? t('status.download_started_zip', 'Download started (.zip)') : t('status.download_started', 'Download started')) + '</div>'
@@ -3769,13 +3870,13 @@ async function extractOnlineZip(blob, online = false) {
         || path.replace(/\/$/, '').split('/').some(p => !p || p === '.' || p === '..') || names.has(path.toLowerCase())) invalid();
     names.add(path.toLowerCase());
     if (local + 30 > cd || v.getUint32(local, true) !== 0x04034b50
-        || v.getUint16(local + 8, true) !== method || v.getUint16(local + 6, true) !== flags) invalid();
+        || v.getUint16(local + 8, true) !== method || ((v.getUint16(local + 6, true) ^ flags) & ~8)) invalid();
     const ln = v.getUint16(local + 26, true), le = v.getUint16(local + 28, true), start = local + 30 + ln + le;
     if (start + packed > cd || ln !== n || bytes.subarray(local + 30, local + 30 + ln).some((b, j) => b !== bytes[pos + 46 + j])) invalid();
     pos += 46 + n + extra + comment;
     if (path.endsWith('/')) { if (size || packed) invalid(); continue; }
     total += size;
-    if (total > 512 * 1024 * 1024) throw new Error(t('online.expanded_too_large', 'Expanded save exceeds the 512 MB browser limit'));
+    if (total > 512 * 1024 * 1024) throw Object.assign(new Error(t('online.expanded_too_large', 'Expanded save exceeds the 512 MB browser limit')), {big: true});
     let data = bytes.subarray(start, start + packed);
     if (method === 8) {
       let inflater;
@@ -3876,10 +3977,6 @@ async function onlineSaveAction(id, index, install) {
 }
 
 /* ── Import drop ───────────────────────────────────── */
-async function importDrop(files, folderName, entries) {
-  return runFolderSaves(files, folderName, entries, 'Import', importDropOne);
-}
-
 async function importDropOne(files, folderName, isPS4 = false, expected = null) {
   /* Check for sce_sys/param.sfo in the dropped files */
   let hasSfo = false;
@@ -3969,94 +4066,29 @@ function showImportSuccess(d) {
       : '<button class="bbtn" onclick="switchTab(\'import\')">' + t('status.import_another', 'Import Another') + '</button>');
 }
 
-/* ── Import DZ setup (accepts both folders and files) ── */
-function setupImportDZ(id) {
-  const el = $(id);
-  if (!el) return;
-  el.ondragover = e => { e.preventDefault(); el.classList.add('over') };
-  el.ondragleave = e => { e.preventDefault(); el.classList.remove('over') };
-  el.ondrop = async e => {
-    e.preventDefault(); el.classList.remove('over');
-    const items = e.dataTransfer.items;
-    const entries = [];
-    if (items) {
-      for (let i = 0; i < items.length; i++) {
-        const entry = items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
-        if (entry) entries.push(entry);
-      }
-    }
-    if (entries.some(entry => entry.isDirectory)) {
-      if (entries.some(entry => !entry.isDirectory)) {
-        log(t('import.separate_encrypted', 'Drop save folders separately from encrypted files'), 'err'); return;
-      }
-      importDrop([], '', entries);
-    } else {
-      importEncrypted(e.dataTransfer.files);
-    }
-  };
-}
-
-function browseFolder() {
-  const i = document.createElement('input');
-  i.type = 'file'; i.webkitdirectory = true;
-  i.onchange = () => {
-    if (i.files.length) {
-      const prefix = i.files[0].webkitRelativePath.split('/')[0];
-      importDrop(Array.from(i.files), prefix);
-    }
-  };
-  i.click();
-}
-
-function browseEncFile() {
-  const i = document.createElement('input');
-  i.type = 'file'; i.multiple = true;
-  i.onchange = () => { if (i.files.length) importEncrypted(i.files) };
-  i.click();
-}
-
 /* ── Import encrypted save ─────────────────────────── */
-async function prepareImportSaves(files) {
-  const encrypted = [], archives = [];
-  for (const file of files) {
-    if (/\.zip$/i.test(file.name)) archives.push(file);
-    else encrypted.push(file);
-  }
-  const saves = encrypted.length ? await collectEncryptedSaves(encrypted) : [];
-  for (const archive of archives) {
-    const extracted = await extractOnlineZip(archive);
-    if (extracted.some(file => /(^|\/)sce_sys\/param\.sfo$/i.test(file._path))) {
-      const groups = groupOnlineSaves(extracted);
-      for (let i = 0; i < groups.length; i++) {
-        saves.push({
-          imgFile: {name: t('import.archive_save', '{archive} / save {index}', {archive: archive.name, index: i + 1})},
-          files: groups[i],
-          folderName: archive.name + ' / save ' + (i + 1),
-          isPS4: false,
-        });
-      }
-    } else {
-      if (extracted.some(file => !/^sdimg_/i.test(file._path.split('/').pop()))) {
-        throw new Error(t('import.archive_no_save', 'Archive contains no decrypted save or encrypted PS5 images'));
-      }
-      for (const file of extracted) saves.push({imgFile: file, isPS4: false});
-    }
-  }
-  return saves;
-}
-
 async function importSave(save) {
   if (save.files) return importDropOne(save.files, save.folderName, save.isPS4);
   return importEncryptedOne(save);
 }
 
+const dropBackups = (saves, id) => {
+  const real = new Set(saves.filter(s => !s.error).map(id));
+  return saves.filter(s => {
+    const name = id(s), main = name.replace(/(^|\/ ?)(sdimg_)?sce_bu_(?=[^/]*$)/i, '$1$2');
+    if (main === name || !real.has(main)) return true;
+    log(t('import.backup_skipped', 'Backup skipped: {name}', {name}));
+  });
+};
+
 async function importEncrypted(files) {
-  return runSaveBatch(files, 'Import', importSave, prepareImportSaves);
+  return runSaveBatch(files, 'Import', importSave, async all => dropBackups(ps4Loose(await gatherSaves(all)), s => savePath(s.imgFile)));
 }
 
 async function importEncryptedOne(save) {
   const {imgFile, binFile, isPS4} = save;
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.uploading_encrypted', 'Uploading encrypted save...') + '</div></div>';
+  await unmountUploadedSave();
   /* Upload .bin key first if PS4 */
   if (isPS4 && binFile) {
     await uploadSaveKey(binFile);
@@ -4590,9 +4622,9 @@ async function importAllUsb(titleId, sourceUid) {
   closeCtxMenu();
   if (bsy) return;
   const hasSource = typeof sourceUid === 'string';
-  const usbSaves = S.map((s, i) => ({s, i})).filter(x =>
+  const usbSaves = dropBackups(S.map((s, i) => ({s, i})).filter(x =>
     x.s.usb && x.s.title_id === titleId &&
-    (!hasSource || (x.s.uid || '') === sourceUid));
+    (!hasSource || (x.s.uid || '') === sourceUid)), x => (x.s.uid || '') + '/' + x.s.save_name);
   if (usbSaves.length === 0) { log('No USB saves found for ' + titleId, 'err'); return; }
   const existingAny = usbSaves.some(x => S.some((s2, j) => j !== x.i && !s2.usb && s2.title_id === x.s.title_id && s2.save_name === x.s.save_name));
   const msg = t('confirm.import_all', 'Import {count} save(s) for {title} to system?', {count: usbSaves.length, title: esc(titleId)})
