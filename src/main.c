@@ -141,6 +141,7 @@
      int is_ps4;                  /* 1 if PS4 save (byte 0x0 == 0x01) */
      int is_backup;               /* 1 if backup save (sdimg_sce_bu_) */
      int is_usb;                  /* 1 if save is on USB */
+     time_t mtime;                /* File modification time in Unix seconds */
  } save_entry_t;
 
  static save_entry_t *g_saves = NULL;
@@ -1342,6 +1343,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
              s->is_backup = (strncmp(ent->d_name, "sdimg_sce_bu_", 13) == 0);
              snprintf(s->user_id, sizeof(s->user_id), "%s", uid);
              s->is_usb = 0;
+             s->mtime = st.st_mtime;
              /* Detect PS4 by byte 0x0 */
              s->is_ps4 = 0;
              int hfd = open(filepath, O_RDONLY);
@@ -1472,6 +1474,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          s->is_backup = (strncmp(se->d_name, "sdimg_sce_bu_", 13) == 0);
          snprintf(s->user_id, sizeof(s->user_id), "%s", uid ? uid : "");
          s->is_usb = 1;
+         s->mtime = fst.st_mtime;
          s->is_ps4 = 0;
          if (S_ISREG(fst.st_mode)) {
              /* Encrypted image: PS4 if byte 0x0 == 0x01 */
@@ -3045,52 +3048,18 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          entries[count++].size = (uint32_t)strlen(metadata);
      }
 
-     uint8_t original_key[32] = {0};
-     char original_size[32] = {0};
-     char original_image[MAX_PATH_LEN] = {0};
-     if (real_sfo) {
-         const char *image = g_local_copy[0] ? g_local_copy : g_mounted_path;
-         struct stat st;
-         garlic_key_capture_t candidate;
-         uint64_t image_size = 0;
-         int key_result = stat(image,&st) == 0 ? save_key_capture_image(image,&candidate,&image_size) : -1;
-         if (!key_result || key_result == GARLIC_KEY_ERR_EMPTY) {
-             snprintf(original_image,sizeof(original_image),"%s",image);
-             snprintf(original_size,sizeof(original_size),"%lld",(long long)st.st_size);
-             for (int i = 0; i < 32; i++) {
-                 char hex[3] = {candidate.unwrapped_key_hex[i*2],candidate.unwrapped_key_hex[i*2+1],0};
-                 original_key[i] = (uint8_t)strtol(hex,NULL,16);
-             }
-             garlic_key_wipe(&candidate,sizeof(candidate));
-             memset(&entries[count],0,sizeof(entries[count]));
-             snprintf(entries[count].name,sizeof(entries[count].name),"PS5IMAGE");
-             entries[count++].size = (uint32_t)st.st_size;
-             memset(&entries[count],0,sizeof(entries[count]));
-             snprintf(entries[count].name,sizeof(entries[count].name),"PS5KEY");
-             entries[count++].size = sizeof(original_key);
-             memset(&entries[count],0,sizeof(entries[count]));
-             snprintf(entries[count].name,sizeof(entries[count].name),"PS5PARAM_SIZE");
-             entries[count++].size = (uint32_t)strlen(original_size);
-         } else {
-             logprintf("[GarlicMgr] CoW sidecar key capture failed: %d image=%s\n",key_result,image);
-         }
-     }
-
+     /* Match bulk export: ship editable files and metadata only. */
      uint32_t offset = 0;
      for (int i = 0; i < count; i++) {
          zip_entry_t *e = &entries[i];
          e->offset = offset;
          uint16_t nlen = strlen(e->name);
          int virtual_metadata = metadata && chives_is_sidecar(e->name);
-         int cow_image = original_image[0] && !strcmp(e->name,"PS5IMAGE");
-         int cow_key = original_image[0] && !strcmp(e->name,"PS5KEY");
-         int cow_size = original_image[0] && !strcmp(e->name,"PS5PARAM_SIZE");
-         const char *relative = root_len && !virtual_metadata && !cow_image && !cow_key && !cow_size
+         const char *relative = root_len && !virtual_metadata
              ? e->name + root_len + 1 : e->name;
 
          char fullpath[MAX_PATH_LEN];
-         if (cow_image) snprintf(fullpath,sizeof(fullpath),"%s",original_image);
-         else snprintf(fullpath, sizeof(fullpath), "%s/%s", base, relative);
+         snprintf(fullpath, sizeof(fullpath), "%s/%s", base, relative);
          int virtual_sfo = real_sfo && ps5param_is_sfo_name(relative);
          int fd = -1;
          uint8_t *fdata = NULL;
@@ -3099,16 +3068,19 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          }else if(virtual_sfo){
              e->size=ps5param_cache_size();
              fdata=malloc(e->size);if(fdata)memcpy(fdata,ps5param_cache_data(),e->size);
-         }else if(cow_key){
-             fdata=malloc(sizeof(original_key));
-             if(fdata)memcpy(fdata,original_key,sizeof(original_key));
-         }else if(cow_size){
-             e->size=(uint32_t)strlen(original_size);
-             fdata=malloc(e->size);if(fdata)memcpy(fdata,original_size,e->size);
          }else{
              fd=open(fullpath,O_RDONLY);
-             if(fd>=0&&e->size>0){fdata=malloc(e->size);if(fdata){ssize_t nread=read(fd,fdata,e->size);(void)nread;}close(fd);}
-             else if(fd>=0)close(fd);
+             if (fd < 0) goto zip_done;
+             if (e->size) fdata = malloc(e->size);
+             size_t done = 0;
+             while (fdata && done < e->size) {
+                 ssize_t n = read(fd, fdata + done, e->size - done);
+                 if (n < 0 && errno == EINTR) continue;
+                 if (n <= 0) break;
+                 done += (size_t)n;
+             }
+             close(fd);
+             if (done != e->size) { free(fdata); goto zip_done; }
          }
          if (e->size && !fdata) goto zip_done;
          e->crc = fdata ? calc_crc(fdata, e->size) : 0;
@@ -3152,7 +3124,6 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      memcpy(ecd+16, &cd_offset, 4);
      save_socket_send(sock,ecd,22);
  zip_done:
-     garlic_key_wipe(original_key,sizeof(original_key));
      free(entries);
  }
 
@@ -4560,7 +4531,8 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
                                 sfo_info_t *info) {
      return parse_sfo_mem(payload,size,info) < 0 ? -1 : chives_info_geometry(info,g);
  }
- static int chives_zip_geometry(const uint8_t *data,size_t len,chives_geometry_t *g) {
+ static int chives_zip_geometry(const uint8_t *data,size_t len,chives_geometry_t *g,int *has_image) {
+     *has_image = 0;
      size_t off=0,sz;
      int found=0,image_found=0,entries=0,ret;
      const uint8_t *payload;
@@ -4587,6 +4559,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          snprintf(image.encrypted_name,sizeof(image.encrypted_name),"%s",g->encrypted_name);
          if (memcmp(g,&image,sizeof(image))) return -1;
      }
+     *has_image = image_found;
      if (!found && image_found) *g=image;
      if (!found && !image_found) {
          off=0;
@@ -6216,10 +6189,10 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                      tname_esc_len += (*c == '"' || *c == '\\' || *c < 0x20) ? 2 : 1;
              }
              need += snprintf(NULL, 0,
-                 "{\"title_id\":\"%s\",\"save_name\":\"%s\",\"path\":\"%s\",\"dir\":\"%s\",\"title_name\":\"\",\"type\":\"%s\",\"backup\":%s,\"usb\":%s,\"uid\":\"%s\"}",
+                 "{\"title_id\":\"%s\",\"save_name\":\"%s\",\"path\":\"%s\",\"dir\":\"%s\",\"title_name\":\"\",\"type\":\"%s\",\"backup\":%s,\"usb\":%s,\"uid\":\"%s\",\"mtime\":%lld}",
                  g_saves[i].title_id, g_saves[i].save_name, g_saves[i].path, g_saves[i].dir_name,
                  stype, g_saves[i].is_backup ? "true" : "false", g_saves[i].is_usb ? "true" : "false",
-                 g_saves[i].user_id);
+                 g_saves[i].user_id, (long long)g_saves[i].mtime);
              need += tname_esc_len;
          }
          need += snprintf(NULL, 0, "]}");
@@ -6241,10 +6214,10 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  esc_tname[tp] = 0;
              }
              pos += snprintf(json + pos, need + 1 - pos,
-                 "{\"title_id\":\"%s\",\"save_name\":\"%s\",\"path\":\"%s\",\"dir\":\"%s\",\"title_name\":\"%s\",\"type\":\"%s\",\"backup\":%s,\"usb\":%s,\"uid\":\"%s\"}",
+                 "{\"title_id\":\"%s\",\"save_name\":\"%s\",\"path\":\"%s\",\"dir\":\"%s\",\"title_name\":\"%s\",\"type\":\"%s\",\"backup\":%s,\"usb\":%s,\"uid\":\"%s\",\"mtime\":%lld}",
                  g_saves[i].title_id, g_saves[i].save_name, g_saves[i].path, g_saves[i].dir_name,
                  esc_tname, stype, g_saves[i].is_backup ? "true" : "false", g_saves[i].is_usb ? "true" : "false",
-                 g_saves[i].user_id);
+                 g_saves[i].user_id, (long long)g_saves[i].mtime);
          }
          snprintf(json + pos, need + 1 - pos, "]}");
          http_json(sock, json);
@@ -7405,7 +7378,8 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          }
          printf("[GarlicMgr] encrypt_upload: received %zu bytes zip\n", received);
          chives_geometry_t original;
-         int preserve_geometry = chives_zip_geometry(tar_data,received,&original);
+         int has_image;
+         int preserve_geometry = chives_zip_geometry(tar_data,received,&original,&has_image);
          if (received != clen || preserve_geometry < 0 || (preserve_geometry && original.is_ps4)) {
              free(tar_data);
              http_json(sock,"{\"error\":\"Invalid ZIP or incompatible PS5 save metadata\"}"); return;
@@ -7430,13 +7404,19 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          if (preserve_geometry)
              img_size = original.block_count * (uint64_t)original.block_size_bytes;
 
-         int native_allocation = preserve_geometry && chives_zip_physical_sfo(tar_data,received,&original);
-         int reuse_cow = 0;
-         if (preserve_geometry && original.fs_ext) {
-             reuse_cow = chives_zip_write_original_image(tar_data,received,tmp,img_size);
+         /* The physical-SFO check only recognizes fs_ext == 0. A new
+          * compact CoW image needs the same allocation as /api/create_pfs. */
+         int compact_cow = preserve_geometry && !has_image && original.fs_ext &&
+                           original.block_size_bytes == 65536;
+         int native_allocation = compact_cow ||
+             (preserve_geometry && chives_zip_physical_sfo(tar_data,received,&original));
+         /* Only legacy full exports supply a backing image. Compact archives
+          * use the standard create path with their validated geometry. */
+         if (has_image && preserve_geometry && original.fs_ext) {
+             int reuse_cow = chives_zip_write_original_image(tar_data,received,tmp,img_size);
              if (reuse_cow <= 0) {
                  free(tar_data); unlink(tmp);
-                 http_json(sock,"{\"error\":\"CoW encryption requires the original PS5IMAGE; decrypt again with the updated SaveMgr\"}");
+                 http_json(sock,"{\"error\":\"Could not restore the supplied PS5IMAGE\"}");
                  return;
              }
              goto cow_image_ready;

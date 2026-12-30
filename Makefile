@@ -1,15 +1,16 @@
 PS5_PAYLOAD_SDK ?= /opt/ps5-payload-sdk
-VERSION ?= 2.0.12
+VERSION ?= 2.0.13
 
 PS5_CC := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 PS5_INCDIR := $(PS5_PAYLOAD_SDK)/target/include
 PS5_LIBDIR := $(PS5_PAYLOAD_SDK)/target/lib
 
-CFLAGS := -O2 -Wall -D_BSD_SOURCE -std=gnu11 -Isrc -Ithird_party/bearssl/inc -I$(PS5_INCDIR)
+CFLAGS := -DGARLIC_VERSION=\"$(VERSION)\" -O2 -Wall -D_BSD_SOURCE -std=gnu11 -Isrc -Ithird_party/bearssl/inc -I$(PS5_INCDIR)
 SQLITE_FLAGS := -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_WAL -w
 LDFLAGS := -L$(PS5_LIBDIR)
 LIBS := -lkernel_sys -lkernel -lSceSystemService -lSceUserService -lSceFsInternalForVsh -lSceRegMgr -lSceNet
 BRAND_FILES := src/branding/fira.woff2 src/branding/favicon.svg
+MARKDOWN_JS := third_party/markdown-it/markdown-it-15.2.1.min.js
 I18N_FILES := $(wildcard src/i18n/*.js)
 CMP_SRCS := $(wildcard src/CMP/*.c)
 BEARSSL_DIR := third_party/bearssl
@@ -24,12 +25,14 @@ all: garlic-savemgr.elf
 
 .DELETE_ON_ERROR:
 
-src/ui.h: src/ui.html $(BRAND_FILES) src/i18n $(I18N_FILES) Makefile
+src/ui.h: src/ui.html $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(I18N_FILES) Makefile
 	@set -e; \
 	ui_tmp=$$(mktemp); \
 	trap 'rm -f "$$ui_tmp"' EXIT HUP INT TERM; \
 	sed 's/__VERSION__/v$(VERSION)/g' $< > "$$ui_tmp"; \
 	sed -i "s|branding/fira.woff2|data:font/woff2;base64,$$(base64 -w0 src/branding/fira.woff2)|g; s|branding/favicon.svg|data:image/svg+xml;base64,$$(base64 -w0 src/branding/favicon.svg)|g" "$$ui_tmp"; \
+	sed -i '/^"__MARKDOWN_IT__";$$/r $(MARKDOWN_JS)' "$$ui_tmp"; \
+	sed -i '/^"__MARKDOWN_IT__";$$/d' "$$ui_tmp"; \
 	for file in $(I18N_FILES); do sed -i '/^"__I18N_DICTIONARIES__";$$/r '"$$file" "$$ui_tmp"; done; \
 	sed -i '/^"__I18N_DICTIONARIES__";$$/d' "$$ui_tmp"; \
 	xxd -i -n src_ui_html "$$ui_tmp" > $@
@@ -64,12 +67,14 @@ clean:
 	rm -f garlic-savemgr.elf src/ui.h src/sqlite3.o src/miniz_tinfl.o src/_ui_tmp.html
 	rm -rf build/bearssl $(BEARSSL_LIB)
 
-ui-preview: src/ui.html $(BRAND_FILES) src/i18n $(I18N_FILES)
+ui-preview: src/ui.html $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(I18N_FILES)
 	mkdir -p $(PREVIEW_DIR)/branding
 	cp $(BRAND_FILES) $(PREVIEW_DIR)/branding/
 	sed 's/__VERSION__/local-preview/g' src/ui.html > $(PREVIEW_DIR)/index.html
 	for file in $(I18N_FILES); do sed -i '/^"__I18N_DICTIONARIES__";$$/r '"$$file" $(PREVIEW_DIR)/index.html; done
 	sed -i '/^"__I18N_DICTIONARIES__";$$/d' $(PREVIEW_DIR)/index.html
+	sed -i '/^"__MARKDOWN_IT__";$$/r $(MARKDOWN_JS)' $(PREVIEW_DIR)/index.html
+	sed -i '/^"__MARKDOWN_IT__";$$/d' $(PREVIEW_DIR)/index.html
 	@echo "UI preview: http://127.0.0.1:$(PREVIEW_PORT)/"
 	cd $(PREVIEW_DIR) && python3 -m http.server $(PREVIEW_PORT) --bind 0.0.0.0
 

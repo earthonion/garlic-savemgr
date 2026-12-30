@@ -57,6 +57,28 @@
     #dbSlots { width: 100%; text-align: left; max-height: 35vh; overflow: auto }
     #dbSlots label { display: block; padding: 10px; overflow-wrap: anywhere; cursor: pointer }
     .online-descriptions p { white-space: pre-line }
+    .savedb-description { color: var(--tx); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-line }
+    .savedb-description.formatted, .savedb-description.formatted p { white-space: normal }
+    .savedb-description :is(p, ul, ol, blockquote, pre, h1, h2, h3, h4, h5, h6) {
+      margin: 0 0 .65em; font-size: inherit; line-height: inherit;
+    }
+    .savedb-description > :last-child { margin-bottom: 0 }
+    .savedb-description :is(ul, ol) { padding-inline-start: 1.5em }
+    .savedb-description li::marker { color: var(--light) }
+    .savedb-description li > p { margin-bottom: 0 }
+    .savedb-description blockquote { padding-inline-start: 12px; border-inline-start: 2px solid var(--light); color: var(--dm) }
+    .savedb-description :is(code, pre) { background: var(--s3); border-radius: 4px; padding: 2px 5px }
+    .savedb-description pre { padding: 10px; white-space: pre-wrap }
+    .savedb-description pre code { padding: 0 }
+    .savedb-description hr { border: none; border-top: 1px solid var(--bd); margin-block: 12px }
+    .savedb-description table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse }
+    .savedb-description :is(td, th) { border: 1px solid var(--bd); padding: 5px 8px }
+    .savedb-description a { text-decoration: underline; text-underline-offset: 3px }
+    .online-save:has(.savedb-description) { align-items: flex-start }
+    @media (max-width: 768px) {
+      .savedb-description { flex-basis: 100% }
+      .online-save:has(.savedb-description) .online-actions { padding-inline-start: 0; justify-content: flex-end }
+    }
     .online-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px }
     .online-heading h2 { font-size: 20px; margin-bottom: 8px }
     .online-heading p { color: var(--tx); opacity: .75; font-size: 12px; line-height: 1.7 }
@@ -151,7 +173,7 @@
     .main.full .right { border-left: none }
 
     .left {
-      width: 320px; min-width: 220px; display: flex; flex-direction: column;
+      width: clamp(350px, 31vw, 450px); min-width: 320px; display: flex; flex-direction: column;
       border-right: 1px solid var(--bd); background: var(--s1);
     }
 
@@ -174,22 +196,89 @@
     .ptab:hover:not(.active) { color: var(--tx) }
 
     /* ── Save list ───────────────────────────────────── */
-    .svs { flex: 1; overflow-y: auto; padding: 8px }
-
+    .save-search {
+      display: flex; align-items: center; gap: 10px; margin: 12px 12px 4px;
+      border: 1px solid #343c50; background: var(--bg); border-radius: 10px; padding: 0 12px;
+    }
+    .save-search:focus-within { border-color: var(--light); box-shadow: 0 0 0 3px var(--gl) }
+    .save-search input {
+      min-width: 0; flex: 1; padding: 12px 0; border: 0; background: transparent;
+      color: var(--tx); font-size: 13px; outline: none;
+    }
+    .save-search input::placeholder { color: var(--dm) }
+    .save-search input::-webkit-search-cancel-button { display: none }
+    .search-icon {
+      width: 14px; height: 14px; flex-shrink: 0; position: relative; border: 2px solid var(--light);
+      border-radius: 50%; margin-inline-end: 3px;
+    }
+    .search-icon::after {
+      content: ""; position: absolute; width: 7px; height: 2px; background: var(--light);
+      right: -6px; bottom: -3px; transform: rotate(45deg); border-radius: 2px;
+    }
+    #saveClear { font-size: 20px; color: var(--dm); background: none; border: 0; cursor: pointer; width: 32px; height: 36px }
+    #saveClear:hover { color: var(--tx) }
+    .save-count { color: #b6c0d5; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none }
+    .svs { flex: 1; overflow-y: auto; padding: 6px 10px 16px }
+    .save-tree, .save-branch { list-style: none; margin: 0; padding: 0 }
     .sv {
-      padding: 12px; margin-bottom: 6px; background: var(--s2); border: 1px solid var(--bd); border-radius: 8px;
-      cursor: pointer; transition: all .15s; border-left: 3px solid transparent;
+      position: relative; display: flex; align-items: center; min-width: 0;
+      padding-inline-start: 6px; border-radius: 7px; color: var(--tx);
     }
-    .sv:hover { background: var(--s3) }
-    .sv.sel {
-      background: var(--gl); border-left-color: var(--ac);
-      box-shadow: inset 3px 0 8px -3px var(--gl);
+    .sv:hover, .sv:focus-within { background: var(--s2) }
+    .sv.sel { background: rgba(99,102,241,.19) }
+    .sv.sel .tid, .sv.sel .sn { color: #c7ccff }
+    .save-node {
+      display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0;
+      background: transparent; border: 0; color: inherit; text-align: start;
+      padding: 9px 0; cursor: pointer; border-radius: 6px; line-height: 1.4;
     }
-    .sv .tid { font-size: 13px; font-weight: 600; color: var(--tx); overflow-wrap: anywhere }
-    .sv .sn {
-      font-size: 12px; color: var(--dm); margin-top: 3px;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    .node-label { flex: 1; min-width: 0; overflow-wrap: anywhere }
+    .sv .tid { display: block; font-size: 13px; font-weight: 600 }
+    .sv .sn { display: block; color: var(--dm); font-size: 11px; margin-top: 3px }
+    .tree-mark { display: grid; place-items: center; width: 14px; flex-shrink: 0; color: var(--light) }
+    .tree-mark::before {
+      content: ""; width: 7px; height: 7px; border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
     }
+    .save-node[aria-expanded="true"] .tree-mark::before { transform: rotate(45deg) }
+    [dir="rtl"] .save-node[aria-expanded="false"] .tree-mark::before { transform: rotate(135deg) }
+    .save-node:not([aria-expanded]) .tree-mark::before {
+      border: 0; width: 6px; height: 6px; border-radius: 50%; background: #74829b;
+    }
+    .save-branch { margin-inline-start: 31px; padding-inline-start: 14px; border-inline-start: 1px solid #424c68 }
+    .save-branch > li { position: relative }
+    .save-branch > li::before {
+      content: ""; position: absolute; inset-inline-start: -14px; top: 50%;
+      width: 14px; border-top: 1px solid #424c68;
+    }
+    .save-branch > li:last-child::after {
+      content: ""; position: absolute; inset-inline-start: -15px; top: 50%; bottom: 0;
+      width: 1px; background: var(--s1);
+    }
+    .save-slot .sn { font-size: 12px; color: var(--tx); margin: 0 }
+    .save-slot .save-node { padding: 7px 0 }
+    .save-slot .save-time { margin-top: 3px }
+    .usb-tree { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--bd) }
+    .usb-tree > .sv .tid { color: #c4b5fd }
+    .usb-tree > .save-branch { margin-inline-start: 13px }
+    .sv .bulk-cb { flex-shrink: 0; width: 16px; height: 16px; margin-inline-end: 10px; cursor: pointer }
+    .sv .title-dots { color: #b6c0d5; flex-shrink: 0; width: 34px; height: 38px }
+    .sv .badge { margin-inline-start: 7px; float: none; vertical-align: middle }
+    .sv .save-time { display: block; margin-top: 3px; font-size: 11px; color: #aab5d0; line-height: 1.5 }
+    .sv .save-time::before {
+      content: ""; display: inline-block; width: 11px; height: 11px; vertical-align: -2px;
+      margin-inline-end: 7px; border: 1px solid var(--light); border-radius: 50%;
+      background: linear-gradient(var(--light),var(--light)) center 2px / 1px 4px no-repeat,
+                  linear-gradient(var(--light),var(--light)) 5px 5px / 3px 1px no-repeat;
+    }
+    .bulk-bar[hidden], .bulk-bar .bulk-actions[hidden] { display: none }
+    .bulk-bar .bulk-btn:not(:disabled) { border-color: rgba(129,140,248,.35) }
+    .bulk-bar .bulk-all { margin-inline-end: auto }
+    .desk-shdr { padding: 14px 14px 6px; border: 0 }
+    .desk-shdr > span:first-child { color: var(--tx); font-size: 15px; letter-spacing: 0; text-transform: none }
+    .desk-shdr .save-count { margin-inline-start: 8px }
+    .ptab { padding: 6px 14px }
+    .ptab.active { background: #5053ca }
     .badge { display:inline-block; font-size:9px; font-weight:700; padding:1px 5px; border-radius:3px; float:right; margin-left:6px }
     .badge-ps4 { background:var(--gl); color:#a5b4fc }
     .badge-ps5 { background:rgba(34,211,238,.08); color:var(--ac2) }
@@ -198,32 +287,25 @@
 
     .bulk-bar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
-      padding: 8px 10px; border-bottom: 1px solid var(--bd);
+      padding: 8px 12px; border-bottom: 1px solid var(--bd);
       background: var(--s1); flex-shrink: 0;
     }
     .bulk-bar .bulk-all {
       display: flex; align-items: center; gap: 6px;
-      font-size: 10px; font-weight: 700; color: var(--dm);
+      font-size: 11px; font-weight: 700; color: var(--dm);
       text-transform: uppercase; letter-spacing: .4px; cursor: pointer;
     }
-    .bulk-bar .bulk-count { font-size: 11px; color: var(--dm); margin-right: auto }
+    .bulk-bar .bulk-count { font-size: 12px; color: var(--dm) }
     .bulk-actions { display: flex; width: 100%; gap: 6px; flex-wrap: wrap }
     .bulk-actions .bulk-btn { flex: 1 }
     .bulk-bar .bulk-btn {
       background: var(--s3); border: 1px solid var(--bd); color: var(--tx);
-      font-size: 11px; font-weight: 500; padding: 6px 9px; border-radius: 6px;
+      font-size: 12px; font-weight: 500; padding: 6px 9px; border-radius: 6px;
       cursor: pointer; letter-spacing: 0;
     }
     .bulk-bar .bulk-btn:hover:not(:disabled) { background: var(--gl); color: #fff }
     .bulk-bar .bulk-btn:disabled { opacity: .35; cursor: default }
     .bulk-bar .bulk-btn.grn { background: var(--gl); color: #b9c1ff }
-    .sv .bulk-cb {
-      margin: 0 8px 0 0; accent-color: var(--ac); width: 14px; height: 14px;
-      vertical-align: middle; flex-shrink: 0;
-    }
-    .sv .sv-row { display: flex; align-items: flex-start; }
-    .sv .sv-body { flex: 1; min-width: 0 }
-
     /* ── Right panel ─────────────────────────────────── */
     .right { flex: 1; display: flex; flex-direction: column; overflow: hidden }
 
@@ -249,6 +331,32 @@
     .ct { flex: 1; overflow-y: auto; display: flex; flex-direction: column }
     .ct.ctr { align-items: center; justify-content: safe center; padding: 20px 12px }
     .ct.ctr > * { flex-shrink: 0 }
+    .browse-start { width: min(100%, 680px); padding: 20px; text-align: start }
+    .browse-start h2 { font-size: clamp(18px, 2vw, 25px); letter-spacing: -.04em; line-height: 1.4 }
+    .browse-start p { font-size: 12px; color: var(--dm); margin: 10px 0 26px; max-width: 58ch }
+    .browse-start h3 { color: #b9c1ff; font-size: 13px; font-weight: 600; margin: 0 0 10px }
+    .recent-save {
+      display: flex; width: 100%; align-items: center; gap: 16px; text-align: start;
+      padding: 15px 18px; background: var(--s1); border: 1px solid #282e40; border-radius: 12px;
+      color: var(--tx); cursor: pointer; margin-bottom: 9px; transition: background .15s, border-color .15s;
+    }
+    .recent-save:hover { background: var(--gl); border-color: var(--light) }
+    .recent-save .details { flex: 1; min-width: 0; overflow-wrap: anywhere }
+    .recent-save .details strong { font-size: 14px; font-weight: 600; display: block }
+    .recent-save .details small { display: block; color: var(--dm); font-size: 11px; margin-top: 3px }
+    .recent-save time { color: #b6c0d5; font-size: 12px; white-space: nowrap }
+    .recent-save .go { font-size: 21px; color: var(--light) }
+    [dir="rtl"] .recent-save .go { transform: rotate(180deg) }
+    @media (max-width: 1050px) {
+      .recent-save { flex-wrap: wrap; gap: 6px 14px }
+      .recent-save .details { flex-basis: calc(100% - 38px) }
+      .recent-save time { order: 1; white-space: normal }
+    }
+    @media (max-width: 768px) {
+      .browse-start { padding: 10px }
+      .browse-start p { margin-bottom: 16px }
+      .log-head { min-height: 44px }
+    }
     .ct > div:has(> #cloudSettings) { margin: 0 auto; flex-shrink: 0 }
     .dest-card:has(> label > input:checked) { border-color: rgba(99,102,241,.5) !important }
     .dest-card > label:hover { background: var(--gl) }
@@ -321,9 +429,8 @@
     .fi.dir:hover .dir-dots { opacity: .7 }
     .dir-dots:hover { opacity: 1 !important; color: var(--tx); background: rgba(255,255,255,.05) }
     .title-dots {
-      color: var(--dm); font-size: 18px;
-      cursor: pointer; padding: 0 4px; margin-left: 6px;
-      opacity: .7; transition: opacity .15s; border-radius: 4px;
+      border: 0; background: transparent;
+      color: var(--dm); font-size: 21px; cursor: pointer; border-radius: 6px;
     }
     .sv:hover .title-dots { opacity: .9 }
     .title-dots:hover { opacity: 1 !important; color: var(--tx); background: rgba(255,255,255,.05) }
@@ -337,6 +444,21 @@
       display: flex; flex-direction: column;
       flex-shrink: 0; background: var(--lb); position: relative;
     }
+    .logw.compact { height: auto }
+    .logw.compact .log { display: none }
+    .log-head {
+      display: flex; gap: 14px; align-items: center; width: 100%; padding: 10px 16px;
+      color: var(--dm); font: inherit; background: none; border: 0; cursor: pointer; text-align: start;
+    }
+    .log-head strong { font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: var(--tx) }
+    .log-head .latest { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px }
+    .log-head .latest.ok { color: var(--ok) }
+    .log-head .latest.err { color: var(--er) }
+    .log-head .latest.warn { color: #fbbf24 }
+    .log-head .chevron { color: var(--light); font-size: 14px }
+    .log-head[aria-expanded="true"] .chevron { transform: rotate(180deg) }
+    .log-head[aria-expanded="true"] .latest { visibility: hidden }
+    .log-head:hover { background: var(--s1) }
     .log {
       flex: 1; overflow-y: auto; padding: 6px 14px;
       font-family: inherit; font-size: 11px; line-height: 1.7;
@@ -356,6 +478,20 @@
       from { opacity: 0; transform: translateY(2px) }
       to { opacity: 1; transform: none }
     }
+
+    #shutdownDialog {
+      margin: auto; width: min(420px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
+      padding: clamp(20px, 5vw, 28px); border-radius: 16px; border: 1px solid #343b50;
+      color: var(--tx); background: var(--s1); box-shadow: 0 18px 70px #0009; overflow: auto;
+    }
+    #shutdownDialog::backdrop { background: #04060bc9; backdrop-filter: blur(5px) }
+    #shutdownDialog h2 { font-size: 18px; line-height: 1.4; overflow-wrap: anywhere }
+    #shutdownDialog p { font-size: 13px; color: #b8c1d2; margin: 12px 0 24px; overflow-wrap: anywhere }
+    #shutdownDialog .shutdown-actions { display: flex; flex-wrap: wrap; gap: 10px }
+    #shutdownDialog button { min-height: 44px; flex: 1 1 120px; font-size: 13px; overflow-wrap: anywhere }
+    #shutdownDismiss { background: var(--s3); border: 1px solid #374054 }
+    #shutdownDialog progress { width: 100%; height: 6px; margin-bottom: 14px; accent-color: var(--ac) }
+    #shutdownDialog[data-state="error"] h2 { color: var(--er) }
 
     /* ── Modal ───────────────────────────────────────── */
     .modal-bg {
@@ -581,13 +717,31 @@
       .main .left {
         width: 100%; min-width: 0; border-right: none;
         border-bottom: 1px solid var(--bd);
-        max-height: 50vh; flex-shrink: 0;
+        max-height: 60vh; max-height: 60dvh; flex-shrink: 0;
       }
+      .main .left.browsing:not(.collapsed) { flex: 1; max-height: none; min-height: 0 }
+      .main .left.browsing:not(.collapsed) + .right { display: none }
       .main .left.collapsed .svs { display: none }
       .main .left.collapsed { max-height: none }
       .main.full .left { display: none }
 
-      .drawer-toggle { display: block }
+      .drawer-toggle { display: block; padding: 10px 14px; color: var(--tx); font-size: 13px; letter-spacing: 0 }
+      .save-search input { font-size: 16px }
+      #saveClear { width: 40px; height: 40px }
+      .sv .save-time { font-size: 12px }
+      .main .left.collapsed .save-search { display: none }
+      .drawer-toggle .ptab, .bulk-bar .bulk-btn { min-height: 40px }
+      .ctx-menu { max-width: calc(100vw - 8px); max-height: calc(100dvh - 8px); overflow-y: auto }
+      .ctx-menu div { padding: 12px 16px; overflow-wrap: anywhere }
+      .save-node { min-height: 48px }
+      .sv .title-dots { width: 44px; height: 44px }
+      .sv .bulk-cb, .bulk-bar .bulk-all input { width: 22px; height: 22px }
+      .sv .tid { font-size: 14px }
+      .save-slot .sn { font-size: 13px }
+      .save-branch { margin-inline-start: 35px; padding-inline-start: 12px }
+      .save-branch > li::before { inset-inline-start: -12px; width: 12px }
+      .save-branch > li:last-child::after { inset-inline-start: -13px }
+      .svs { padding-inline: 8px }
       .desk-shdr { display: none !important }
 
       .desk-btn { display: none !important }
@@ -649,7 +803,7 @@
   <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
   <span class="spacer"></span>
-  <button class="shut" data-i18n="nav.kill" onclick="shutdown()">Kill GarlicMgr</button>
+  <button class="shut" data-i18n="nav.kill" onclick="shutdown()" aria-haspopup="dialog">Kill GarlicMgr</button>
   <span class="version" style="font-size:11px;color:var(--dm)">__VERSION__</span>
   <button class="hamburger" aria-label="Menu" aria-controls="mobmenu" onclick="toggleMenu()">&#9776;</button>
 </nav>
@@ -661,7 +815,7 @@
   <button class="tab" data-tab="import" data-i18n="nav.import" onclick="switchTab('import')">Import</button>
   <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
-  <button class="shut" data-i18n="nav.kill" onclick="shutdown()">Kill GarlicMgr</button>
+  <button class="shut" data-i18n="nav.kill" onclick="shutdown()" aria-haspopup="dialog">Kill GarlicMgr</button>
   <span class="version" style="font-size:11px;color:var(--dm);padding:0 16px">__VERSION__</span>
 </div>
 
@@ -669,21 +823,26 @@
 <div class="main" id="mn">
   <div class="left" id="drawer">
     <div class="shdr desk-shdr">
-      <span style="margin-right:auto" data-i18n="layout.saves">Saves</span>
+      <span style="margin-inline-end:auto"><span data-i18n="layout.saves">Saves</span><span class="save-count" id="saveCount" role="status"></span></span>
       <button class="ptab active" id="ptab5" onclick="setPlatform('ps5')">PS5</button>
       <button class="ptab" id="ptab4" onclick="setPlatform('ps4')">PS4</button>
+    </div>
+    <div class="drawer-toggle" onclick="toggleDrawer()" id="dtog"></div>
+    <div class="save-search">
+      <span class="search-icon" aria-hidden="true"></span>
+      <input type="search" id="saveSearch" autocomplete="off" spellcheck="false" oninput="filterSaves()">
+      <button type="button" id="saveClear" hidden onclick="clearSaveSearch()">×</button>
     </div>
     <div class="bulk-bar" id="bulkBar">
       <label class="bulk-all"><input type="checkbox" id="bulkSelectAll" onchange="onBulkSelectAll(this.checked)"> <span data-i18n="bulk.all">All</span></label>
       <span class="bulk-count" id="bulkCount">0 titles</span>
       <button class="bulk-btn" style="background:rgba(245,158,11,.08);color:#fbbf24" data-i18n="bulk.dump_usb" onclick="showDumpAllUsbModal()" id="bulkDumpAll">Dump All USB</button>
-      <div class="bulk-actions">
+      <div class="bulk-actions" id="bulkActions" hidden>
         <button class="bulk-btn" data-i18n="bulk.decrypted" onclick="bulkQueue('dec')" id="bulkDec" disabled>Decrypted</button>
         <button class="bulk-btn" data-i18n="bulk.encrypted" onclick="bulkQueue('enc')" id="bulkEnc" disabled>Encrypted</button>
         <button class="bulk-btn grn" data-i18n="bulk.cloud" onclick="bulkQueue('cloud')" id="bulkCloud" disabled>Cloud</button>
       </div>
     </div>
-    <div class="drawer-toggle" onclick="toggleDrawer()" id="dtog"></div>
     <div class="svs" id="svs"><div class="empty" data-i18n="common.loading">Loading...</div></div>
   </div>
   <div class="right">
@@ -696,12 +855,29 @@
   </div>
 </div>
 
+<dialog id="shutdownDialog" aria-labelledby="shutdownTitle" aria-describedby="shutdownMessage">
+  <h2 id="shutdownTitle"></h2>
+  <p id="shutdownMessage" role="status"></p>
+  <progress id="shutdownProgress" hidden></progress>
+  <div class="shutdown-actions">
+    <button class="btn" type="button" id="shutdownDismiss" autofocus></button>
+    <button class="btn red" type="button" id="shutdownAction"></button>
+  </div>
+</dialog>
+
 <!-- ── Log panel ───────────────────────────────────── -->
-<div class="logw">
-  <div class="shdr" data-i18n="layout.terminal">Terminal</div>
+<div class="logw compact" id="terminalPanel">
+  <button class="log-head" type="button" aria-controls="log" aria-expanded="false" onclick="toggleTerminal()">
+    <strong data-i18n="layout.terminal">Terminal</strong>
+    <span class="latest" id="lastLog" role="status"></span>
+    <span class="chevron" aria-hidden="true">▴</span>
+  </button>
   <div class="log" id="log"></div>
 </div>
 
+<script>
+"__MARKDOWN_IT__";
+</script>
 <script>
 window.GARLIC_I18N = {};
 "__I18N_DICTIONARIES__";
@@ -763,6 +939,9 @@ function t(key, fallback, vars) {
 
 function applyLanguage() {
   document.documentElement.lang = lang;
+  $('saveSearch').placeholder = t('saves.search', 'Search games, IDs or slots');
+  $('saveSearch').setAttribute('aria-label', t('saves.search', 'Search games, IDs or slots'));
+  $('saveClear').setAttribute('aria-label', t('saves.clear', 'Clear search'));
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   document.querySelector('.hamburger').setAttribute('aria-label', t('common.menu', 'Menu'));
   document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -817,7 +996,17 @@ function esc(s) {
           .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function toggleTerminal() {
+  const panel = $('terminalPanel');
+  const open = !panel.classList.toggle('compact');
+  panel.querySelector('button').setAttribute('aria-expanded', String(open));
+  if (open) $('log').scrollTop = $('log').scrollHeight;
+}
+
 function log(m, c) {
+  const last = $('lastLog');
+  last.className = 'latest' + (c ? ' ' + c : '');
+  last.textContent = m;
   const d = $('log'), t = new Date().toLocaleTimeString();
   d.innerHTML += '<div class="ll' + (c ? ' ' + c : '') + '">'
     + '<span class="t">' + t + '</span>' + esc(m) + '</div>';
@@ -1072,10 +1261,10 @@ function toggleDrawer() {
 }
 function updateDrawer() {
   const d = $('drawer');
-  const cnt = S.filter(s => s.type === platform).length;
+  const cnt = matchingSaves().length;
   if (drawerOpen) {
     d.classList.remove('collapsed');
-    $('dtog').innerHTML = '\u25BE ' + t('layout.saves', 'Saves')
+    $('dtog').innerHTML = '\u25BE ' + t('layout.saves', 'Saves') + ' (' + cnt + ')'
       + ' <button class="ptab' + (platform === 'ps5' ? ' active' : '') + '" onclick="event.stopPropagation();setPlatform(\'ps5\')" style="margin-left:8px">PS5</button>'
       + '<button class="ptab' + (platform === 'ps4' ? ' active' : '') + '" onclick="event.stopPropagation();setPlatform(\'ps4\')">PS4</button>';
   } else {
@@ -1121,6 +1310,8 @@ function selectUser(uid) {
   if (activeSaveTransfer) return;
   if (onlineImporting) return;
   curUid = uid;
+  $('saveSearch').value = '';
+  bulkSel.clear();
   const u = users.find(x => x.id === uid);
   $('curuser').removeAttribute('data-i18n');
   $('curuser').textContent = u ? u.name : uid;
@@ -1154,16 +1345,20 @@ async function load() {
   try {
     const r = await fetch('/api/saves');
     const d = await r.json();
+    if (d.error) throw new Error(d.error);
     S = d.saves || [];
     bulkSel.clear();
     renderL();
     renderTB();
     updateDrawer();
+    if (tab === 'browse' && !mt) renderCt();
     log(t('status.loaded_saves', 'Loaded {count} saves', {count: S.length}), 'ok');
   } catch (e) {
     log(t('status.failed', 'Failed: {error}', {error: e.message}), 'err');
-    S = [];
-    renderL();
+    if (!S.length) {
+      $('svs').textContent = e.message;
+      $('svs').classList.add('empty');
+    }
   }
 }
 
@@ -1175,6 +1370,7 @@ let platform = 'ps5';
 function setPlatform(p) {
   if (activeSaveTransfer) return;
   platform = p;
+  $('saveSearch').value = '';
   $('ptab5').className = 'ptab' + (p === 'ps5' ? ' active' : '');
   $('ptab4').className = 'ptab' + (p === 'ps4' ? ' active' : '');
   si = -1; mt = null; cf = [];
@@ -1182,20 +1378,44 @@ function setPlatform(p) {
   renderL(); renderTB(); renderCt(); updateDrawer();
 }
 
-function bulkTitleCheckbox(titleId, anyUsb) {
-  if (anyUsb) return '<span style="width:22px;flex-shrink:0"></span>';
+function bulkTitleCheckbox(titleId, anyUsb, name) {
+  if (anyUsb) return '';
   const on = bulkSel.has(titleId) ? ' checked' : '';
-  const tid = esc(titleId).replace(/'/g, "\\'");
-  return '<input type="checkbox" class="bulk-cb" onclick="event.stopPropagation();toggleBulkTitle(\'' + tid + '\')"' + on + '>';
+  return '<input type="checkbox" class="bulk-cb" aria-label="' + esc(name)
+    + '" data-bulk="' + esc(titleId) + '"' + on + '>';
 }
 
-function visibleBulkTitles() {
-  const ptype = platform === 'ps4' ? 'ps4' : 'ps5';
-  const ids = new Set();
-  S.forEach(s => {
-    if (s.type === ptype && !s.usb && s.uid === curUid) ids.add(s.title_id);
+function matchingSaves(search = true) {
+  const query = search ? $('saveSearch').value.trim().toLowerCase() : '';
+  const matches = [];
+  S.forEach((s, i) => {
+    if (s.type !== platform || (!s.usb && s.uid !== curUid)) return;
+    if (query) {
+      const text = [s.title_name, s.title_id, s.save_name, s.usb ? profileLabel(s.uid) : ''].join(' ').toLowerCase();
+      if (!text.includes(query)) return;
+    }
+    matches.push({s, i});
   });
-  return [...ids].sort();
+  return matches;
+}
+
+function filterSaves() {
+  closedMatches.clear();
+  bulkSel.clear();
+  renderL();
+  updateDrawer();
+  $('svs').scrollTop = 0;
+  if (tab === 'browse' && !mt) renderCt();
+}
+
+function clearSaveSearch() {
+  $('saveSearch').value = '';
+  filterSaves();
+  $('saveSearch').focus();
+}
+
+function visibleBulkTitles(search = true) {
+  return [...new Set(matchingSaves(search).filter(({s}) => !s.usb).map(({s}) => s.title_id))].sort();
 }
 
 function toggleBulkTitle(titleId) {
@@ -1217,7 +1437,10 @@ function updateBulkBar() {
   const vis = visibleBulkTitles();
   const n = vis.filter(t => bulkSel.has(t)).length;
   const cnt = $('bulkCount');
-  if (cnt) cnt.textContent = t('bulk.titles', '{count} titles', {count: n});
+  if (cnt) {
+    cnt.hidden = n === 0;
+    cnt.textContent = t('bulk.titles', '{count} titles', {count: n});
+  }
   const all = $('bulkSelectAll');
   if (all) {
     all.checked = vis.length > 0 && n === vis.length;
@@ -1228,56 +1451,108 @@ function updateBulkBar() {
     const b = $(id);
     if (b) b.disabled = dis;
   });
+  $('bulkActions').hidden = n === 0;
+  $('bulkBar').hidden = !vis.length;
   const da = $('bulkDumpAll');
-  if (da) da.disabled = bsy || bulkRunning || vis.length === 0;
+  if (da) {
+    da.hidden = Boolean($('saveSearch').value.trim());
+    da.disabled = bsy || bulkRunning || vis.length === 0;
+  }
 }
 
-function renderGroup(g, h) {
-  const gtype = S[g.items[0]].type || 'ps5';
-  const badge = '<span class="badge badge-' + gtype + '">' + gtype.toUpperCase() + '</span>';
-  const anyUsb = g.items.every(i => S[i].usb);
-  const gkey = (anyUsb ? 'usb:' : '') + g.title_id;
-  const tdots = '<span class="title-dots" onclick="event.stopPropagation();showTitleMenu(event,\'' + esc(g.title_id).replace(/'/g, "\\'") + '\',' + anyUsb + ')">\u22EE</span>';
-  function saveDots(idx) {
-    return '<span class="title-dots" onclick="event.stopPropagation();showSaveMenu(event,' + idx + ')">\u22EE</span>';
+function saveTimestamp(s) {
+  if (!Number.isFinite(s.mtime) || s.mtime <= 0) return '';
+  const date = new Date(s.mtime * 1000);
+  if (!Number.isFinite(date.getTime())) return '';
+  const label = date.toLocaleString(lang, {
+    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+  });
+  return '<time class="save-time" datetime="' + date.toISOString() + '">' + esc(label) + '</time>';
+}
+
+function renderGroup(g) {
+  const first = S[g.items[0]];
+  const gkey = (first.usb ? 'usb:' : '') + g.title_id;
+  const single = g.items.length === 1;
+  const open = !single && (exG.has(gkey) || (Boolean($('saveSearch').value.trim()) && !closedMatches.has(gkey)));
+  const selected = g.items.includes(si);
+  const options = esc(t('common.options', 'Options'));
+  const menu = '<button type="button" class="title-dots" aria-label="' + options + ' · ' + esc(g.name)
+    + '" data-title="' + esc(g.title_id) + '" data-usb="' + first.usb + '">⋮</button>';
+  const action = single ? 'data-save="' + g.items[0] + '"'
+    : 'data-branch="' + esc(gkey) + '" aria-expanded="' + Boolean(open) + '"';
+  const label = single ? slotLabel(first) : esc(t('saves.count', '{count} saves', {count: g.items.length}));
+  let html = '<li><div class="sv' + (selected && !open ? ' sel' : '') + '">'
+    + bulkTitleCheckbox(g.title_id, first.usb, g.name)
+    + '<button type="button" class="save-node" title="' + esc(g.title_id) + '" ' + action + '>'
+    + '<span class="tree-mark" aria-hidden="true"></span><span class="node-label">'
+    + '<span class="tid">' + esc(g.name) + '</span><span class="sn">' + label + '</span>'
+    + (open ? '' : saveTimestamp(first)) + '</span></button>' + menu + '</div>';
+  if (open) {
+    html += '<ul class="save-branch">';
+    for (const i of g.items) {
+      const slot = S[i];
+      html += '<li><div class="sv save-slot' + (i === si ? ' sel' : '') + '">'
+        + '<button type="button" class="save-node" data-save="' + i + '"><span class="node-label">'
+        + '<span class="sn">' + slotLabel(slot) + '</span>' + saveTimestamp(slot) + '</span></button>'
+        + '<button type="button" class="title-dots" aria-label="' + options + ' · ' + esc(slot.save_name)
+        + '" data-slot="' + i + '">⋮</button></div></li>';
+    }
+    html += '</ul>';
   }
-  if (g.items.length === 1) {
-    const i = g.items[0], s = S[i];
-    const bu = s.backup ? '<span class="badge badge-bu">' + t('badge.backup', 'BACKUP') + '</span>' : '';
-    const src = s.usb ? ' · ' + esc(profileLabel(s.uid)) : '';
-    h += '<div class="sv' + (i === si ? ' sel' : '') + '" onclick="sel(' + i + ')">';
-    h += '<div class="sv-row">' + bulkTitleCheckbox(g.title_id, anyUsb);
-    h += '<div class="sv-body"><div class="tid">' + bu + badge + esc(g.name) + tdots + '</div>';
-    h += '<div class="sn">' + esc(s.save_name) + src + '</div></div></div></div>';
-  } else {
-    const open = exG.has(gkey);
-    const anySel = g.items.includes(si);
-    const gesc = esc(gkey).replace(/'/g, "\\'");
-    h += '<div class="sv' + (anySel ? ' sel' : '') + '" onclick="togG(\'' + gesc + '\',event)" style="cursor:pointer">';
-    h += '<div class="sv-row">' + bulkTitleCheckbox(g.title_id, anyUsb);
-    h += '<div class="sv-body"><div class="tid">' + badge + (open ? '\u25BE ' : '\u25B8 ') + esc(g.name) + tdots + '</div>';
-    h += '<div class="sn">' + esc(t('saves.count', '{count} saves', {count: g.items.length})) + '</div></div></div></div>';
-    if (open) {
-      g.items.forEach(i => {
-        const s = S[i];
-        const bu = s.backup ? '<span class="badge badge-bu">' + t('badge.backup', 'BACKUP') + '</span>' : '';
-        const dots = saveDots(i);
-        const src = s.usb ? ' · ' + esc(profileLabel(s.uid)) : '';
-        h += '<div class="sv' + (i === si ? ' sel' : '') + '" onclick="sel(' + i + ')" style="padding-left:16px">';
-        h += '<div class="sv-row"><span style="width:22px;flex-shrink:0"></span>';
-        h += '<div class="sv-body"><div class="sn" style="color:var(--tx)">' + bu + esc(s.save_name) + src + dots + '</div></div></div></div>';
-      });
+  return html + '</li>';
+}
+
+function slotLabel(s) {
+  const backup = s.backup ? '<span class="badge badge-bu">' + esc(t('badge.backup', 'BACKUP')) + '</span>' : '';
+  const name = s.save_name.replace(/^sdimg_(?:sce_bu_)?/i, '') || s.save_name;
+  return '<span title="' + esc(s.save_name) + '">' + esc(name) + '</span>' + (s.usb ? ' · ' + esc(profileLabel(s.uid)) : '') + backup;
+}
+
+const closedMatches = new Set();
+
+$('svs').addEventListener('click', event => {
+  if (event.target.matches('input[data-bulk]')) {
+    toggleBulkTitle(event.target.dataset.bulk);
+    return;
+  }
+  const button = event.target.closest('button');
+  if (!button) return;
+  const data = button.dataset;
+  if (data.title !== undefined || data.slot !== undefined) {
+    event.stopPropagation();
+    if (data.slot !== undefined) showSaveMenu(event, Number(data.slot));
+    else showTitleMenu(event, data.title, data.usb === 'true');
+  } else if (data.save !== undefined) {
+    sel(Number(data.save));
+  } else if (data.branch !== undefined) {
+    const key = data.branch;
+    const expanded = button.getAttribute('aria-expanded') === 'true';
+    if (key === 'usb') usbDrawerOpen = !expanded;
+    else if (expanded) exG.delete(key);
+    else exG.add(key);
+    if (expanded && $('saveSearch').value.trim()) closedMatches.add(key);
+    else closedMatches.delete(key);
+    renderL();
+    if (event.detail === 0) {
+      const next = [...$('svs').querySelectorAll('[data-branch]')].find(b => b.dataset.branch === key);
+      if (next) next.focus({preventScroll: true});
     }
   }
-  return h;
-}
+});
 
 function renderL() {
   const ptype = platform === 'ps4' ? 'ps4' : 'ps5';
-  const filtered = S.map((s, i) => ({s, i})).filter(x => x.s.type === ptype && (x.s.usb || x.s.uid === curUid));
+  const filtered = matchingSaves();
+  $('svs').classList.remove('empty');
+  const searching = Boolean($('saveSearch').value.trim());
+  $('saveClear').hidden = !$('saveSearch').value;
+  $('saveCount').textContent = '(' + filtered.length + ')';
+  filtered.sort((a, b) => (b.s.mtime || 0) - (a.s.mtime || 0));
+  $('drawer').classList.toggle('browsing', si < 0 && (filtered.length > 0 || searching));
   updateBulkBar();
   if (!filtered.length) {
-    $('svs').innerHTML = '<div class="empty">' + esc(t('saves.none', 'No {platform} saves found', {platform: ptype.toUpperCase()})) + '</div>';
+    $('svs').innerHTML = '<div class="empty">' + esc(searching ? t('db.empty', 'No saves found.') : t('saves.none', 'No {platform} saves found', {platform: ptype.toUpperCase()})) + '</div>';
     return;
   }
   /* Group saves by title_id, split system vs USB */
@@ -1299,29 +1574,36 @@ function renderL() {
     }
   });
 
-  let h = '';
-  sysGroups.forEach(g => { h = renderGroup(g, h); });
-
-  if (usbGroups.length > 0) {
-    h += '<div class="sv" onclick="event.stopPropagation();usbDrawerOpen=!usbDrawerOpen;renderL()" style="cursor:pointer;border-top:1px solid var(--bd);margin-top:4px">';
-    h += '<div class="tid" style="color:#8b5cf6;font-weight:700">'
-      + (usbDrawerOpen ? '\u25BE' : '\u25B8') + ' USB ' + esc(t('layout.saves', 'Saves'))
-      + '<span class="badge badge-usb" style="float:none;margin-left:8px">' + usbGroups.length + '</span></div></div>';
-    if (usbDrawerOpen) {
-      usbGroups.forEach(g => { h = renderGroup(g, h); });
-    }
+  let html = '<ul class="save-tree">' + sysGroups.map(renderGroup).join('');
+  if (usbGroups.length) {
+    const open = usbDrawerOpen || (searching && !closedMatches.has('usb'));
+    html += '<li class="usb-tree"><div class="sv"><button type="button" class="save-node" data-branch="usb" aria-expanded="' + open + '">'
+      + '<span class="tree-mark" aria-hidden="true"></span><span class="tid">USB ' + esc(t('layout.saves', 'Saves'))
+      + '<span class="badge badge-usb">' + usbGroups.length + '</span></span></button></div>';
+    if (open) html += '<ul class="save-branch">' + usbGroups.map(renderGroup).join('') + '</ul>';
+    html += '</li>';
   }
-
-  $('svs').innerHTML = h;
-}
-
-function togG(tid, e) {
-  if (e) e.stopPropagation();
-  if (exG.has(tid)) exG.delete(tid); else exG.add(tid);
-  renderL();
+  $('svs').innerHTML = html + '</ul>';
 }
 
 /* ── Render content area ───────────────────────────── */
+function browseStart() {
+  const recent = matchingSaves().filter(({s}) => !s.usb && s.mtime > 0)
+    .sort((a, b) => b.s.mtime - a.s.mtime).slice(0, 3);
+  let html = '<section class="browse-start"><h2>' + esc(t('saves.select', 'Select a save to browse')) + '</h2>'
+    + '<p>' + esc(t('saves.tip', 'Tip: Drag & drop files onto a mounted save to add or replace them')) + '</p>';
+  if (recent.length) {
+    html += '<h3>' + esc(t('saves.recent', 'Recently modified')) + '</h3>';
+    for (const {s, i} of recent) {
+      html += '<button type="button" class="recent-save" onclick="sel(' + i + ')">'
+        + '<span class="details"><strong>' + esc(s.title_name || s.title_id) + '</strong>'
+        + '<small>' + slotLabel(s) + '</small></span>' + saveTimestamp(s)
+        + '<span class="go" aria-hidden="true">›</span></button>';
+    }
+  }
+  return html + '</section>';
+}
+
 function renderCt() {
   if (activeSaveTransfer) return;
   const c = $('ct');
@@ -1408,8 +1690,7 @@ function renderCt() {
       renderF();
     } else {
       c.className = 'ct ctr';
-      c.innerHTML = '<div class="drop"><div class="dlbl">' + t('saves.select', 'Select a save to browse')
-        + '<br><br>' + t('saves.tip', 'Tip: Drag & drop files onto a mounted save to add or replace them') + '</div></div>';
+      c.innerHTML = browseStart();
     }
   }
 }
@@ -2309,6 +2590,8 @@ function renderTB() {
 async function sel(i) {
   if (bsy || bulkRunning || tab !== 'browse') return;
   si = i;
+  exG.add((S[i].usb ? 'usb:' : '') + S[i].title_id);
+  if (S[i].usb) usbDrawerOpen = true;
   renderL();
   await mountBrw(i);
   /* Collapse drawer on mobile after selecting */
@@ -3185,6 +3468,28 @@ function renderSaveDb() {
   loadSaveDb();
 }
 
+// Save DB descriptions are user-submitted. Keep the same Markdown rules as GarlicSaves.
+const saveDbMarkdown = (() => {
+  if (typeof window.markdownit !== 'function') return null;
+  const md = window.markdownit({html: false, breaks: true, linkify: false});
+  md.renderer.rules.image = (tokens, index) => md.utils.escapeHtml(tokens[index].content);
+  md.validateLink = url => /^https?:\/\//i.test(url);
+  md.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+    tokens[index].attrSet('rel', 'nofollow ugc noopener noreferrer');
+    tokens[index].attrSet('target', '_blank');
+    return renderer.renderToken(tokens, index, options);
+  };
+  return md;
+})();
+
+function renderSaveDescription(element, description) {
+  const text = typeof description === 'string' ? description : '';
+  element.textContent = text;
+  if (!saveDbMarkdown || text.length > 32000) return;
+  element.innerHTML = saveDbMarkdown.render(text);
+  element.classList.add('formatted');
+}
+
 async function loadSaveDb() {
   const status = $('dbStatus'), uid = curUid;
   const query = JSON.stringify({q: savedbQuery, platform: savedbPlatform, page: savedbPage});
@@ -3214,8 +3519,9 @@ async function loadSaveDb() {
         + esc(item.title || item.title_id) + '</strong><span class="online-badge">'
         + (item.title_id.startsWith('PPSA') ? 'PS5' : 'PS4') + '</span> ' + item.title_id
         + '</div><span class="online-save-count">' + t('db.score', '{score} points', {score: Number(item.score || 0)}) + '</span></header>'
-        + '<div class="online-save"><div class="online-descriptions"><p>' + esc(item.description || '') + '</p></div>'
+        + '<div class="online-save"><div class="online-descriptions savedb-description"></div>'
         + '<div class="online-actions"><button class="btn">' + t('nav.import', 'Import') + '</button></div></div>';
+      renderSaveDescription(row.querySelector('.savedb-description'), item.description);
       row.querySelector('button').onclick = () => previewSaveDb(item, uid);
       $('online-list').append(row);
     }
@@ -3966,7 +4272,7 @@ function renderF() {
       const fn = esc(f.name).replace(/'/g, "\\'");
       h += '<div class="fi dir" style="padding-left:' + (16 + d * 16) + 'px" onclick="tog(' + i + ')">';
       h += (o ? '\u25BE \u{1F4C1} ' : '\u25B8 \u{1F4C1} ') + esc(nm);
-      if (!isUsb) h += '<span class="dir-dots" onclick="event.stopPropagation();showDirMenu(event,\'' + fn + '\')">\u22EE</span>';
+      if (!isUsb) h += '<span class="dir-dots" onclick="event.stopPropagation();showDirMenu(event,\'' + fn + '\')">\u22EE</button>';
       h += '</div>';
     } else {
       const fn = esc(f.name).replace(/'/g, "\\'");
@@ -3977,7 +4283,7 @@ function renderF() {
         h += '<div class="fi"' + clickAttr + ' oncontextmenu="showCtxMenu(event,\'' + fn + '\')">';
       }
       h += '\u{1F4C4} ' + esc(nm)
-        + '<span class="dir-dots" onclick="event.stopPropagation();showCtxMenu(event,\'' + fn + '\')">\u22EE</span>'
+        + '<span class="dir-dots" onclick="event.stopPropagation();showCtxMenu(event,\'' + fn + '\')">\u22EE</button>'
         + '<span class="sz">' + fmtB(f.size) + '</span></div>';
     }
   });
@@ -4176,7 +4482,7 @@ async function showDumpAllUsbModal() {
 async function dumpAllUsb(usbNum) {
   const m = document.getElementById('dumpAllModal');
   if (m) m.remove();
-  const titles = visibleBulkTitles();
+  const titles = visibleBulkTitles(false);
   if (!titles.length) { log(t('export.usb_all_empty', 'No saves to dump'), 'err'); return; }
   bulkRunning = true;
   bsy = true;
@@ -5689,12 +5995,47 @@ function dl(b, n) {
 }
 
 /* ── Shutdown ──────────────────────────────────────── */
-async function shutdown() {
-  if (shutdown.pending || !confirm(t('confirm.kill', 'Kill GarlicMgr?'))) return;
+function shutdown() {
+  const dialog = $('shutdownDialog');
+  if (dialog.open) return;
+  if ($('mobmenu').classList.contains('open')) {
+    $('mobmenu').classList.remove('open');
+    document.querySelector('.hamburger').focus();
+  }
+  if (shutdown.pending) {
+    dialog.showModal();
+    return;
+  }
+  dialog.dataset.state = 'confirm';
+  $('shutdownTitle').textContent = t('confirm.kill', 'Stop GarlicMgr?');
+  $('shutdownMessage').textContent = t('shutdown.explain', 'GarlicMgr will finish active transfers and unmount any open save before closing.');
+  $('shutdownProgress').hidden = true;
+  const dismiss = $('shutdownDismiss');
+  const action = $('shutdownAction');
+  dismiss.textContent = t('common.cancel', 'Cancel');
+  dismiss.onclick = () => dialog.close();
+  action.hidden = false;
+  action.className = 'btn red';
+  action.textContent = t('nav.kill', 'Kill GarlicMgr');
+  action.onclick = requestShutdown;
+  dialog.showModal();
+  dismiss.focus();
+}
+
+async function requestShutdown() {
+  if (shutdown.pending) return;
   shutdown.pending = true;
-  const buttons = Array.from(document.querySelectorAll('.shut'));
-  const disabled = buttons.map(button => button.disabled);
-  buttons.forEach(button => { button.disabled = true; });
+  const dialog = $('shutdownDialog');
+  const action = $('shutdownAction');
+  const dismiss = $('shutdownDismiss');
+  dialog.dataset.state = 'pending';
+  $('shutdownTitle').textContent = t('nav.kill', 'Kill GarlicMgr');
+  $('shutdownMessage').textContent = t('common.loading', 'Loading…');
+  $('shutdownProgress').hidden = false;
+  $('shutdownProgress').setAttribute('aria-label', $('shutdownMessage').textContent);
+  dismiss.textContent = t('common.close', 'Close');
+  dismiss.focus();
+  action.hidden = true;
   let accepted = false;
   function serverError(message) {
     const error = new Error(message); error.shutdownServerError = true; return error;
@@ -5716,20 +6057,15 @@ async function shutdown() {
       throw serverError(t('shutdown.invalid_status', 'Invalid shutdown status received'));
     return status;
   }
-  function showResult(title, message) {
-    const bg = document.createElement('div');
-    bg.className = 'modal-bg';
-    bg.innerHTML = '<div class="modal" style="text-align:center">'
-      + '<h3 style="font-size:18px;margin-bottom:16px">' + esc(title) + '</h3>'
-      + '<p style="color:var(--dm);margin-bottom:12px">' + esc(message) + '</p>'
-      + '<button class="mbtn">' + t('shutdown.refresh_page', 'Refresh page') + '</button>'
-      + '<button class="mbtn-s" style="margin-left:8px">' + t('common.close', 'Close') + '</button>'
-      + '<p style="color:var(--dm);margin:16px 0 12px">' + t('shutdown.author', 'by earthonion') + '</p>'
-      + '<iframe src="https://github.com/sponsors/earthonion/button" title="' + esc(t('shutdown.sponsor', 'Sponsor earthonion')) + '" height="32" width="114" style="border:0;border-radius:6px"></iframe>'
-      + '</div>';
-    bg.querySelector('.mbtn').onclick = () => window.location.reload();
-    bg.querySelector('.mbtn-s').onclick = () => bg.remove();
-    document.body.appendChild(bg);
+  function showResult(title, message, retry = false) {
+    dialog.dataset.state = retry ? 'error' : 'result';
+    $('shutdownProgress').hidden = true;
+    $('shutdownTitle').textContent = title;
+    $('shutdownMessage').textContent = message;
+    action.hidden = false;
+    action.className = retry ? 'btn red' : 'btn';
+    action.textContent = retry ? t('nav.kill', 'Kill GarlicMgr') : t('common.refresh', 'Refresh');
+    action.onclick = retry ? requestShutdown : () => window.location.reload();
   }
   try {
     const before = checkStatus(await request('/api/shutdown/status'));
@@ -5739,6 +6075,8 @@ async function shutdown() {
         throw serverError(result.error || t('shutdown.not_acknowledged', 'Shutdown was not acknowledged'));
     }
     accepted = true;
+    $('shutdownMessage').textContent = t('shutdown.waiting', 'Waiting for transfers and save cleanup…');
+    $('shutdownProgress').setAttribute('aria-label', $('shutdownMessage').textContent);
     log(t('shutdown.requested', 'Shutdown requested — waiting for transfers and native save cleanup...'), 'warn');
     const deadline = Date.now() + 120000;
     while (Date.now() < deadline) {
@@ -5750,6 +6088,7 @@ async function shutdown() {
         log(t('shutdown.cleanup_failed', 'Shutdown cleanup failed: {error}. Use Kill GarlicMgr again to retry.', {
           error: status.error || t('shutdown.cleanup_unconfirmed', 'Cleanup could not be confirmed')
         }), 'err');
+        showResult(t('nav.kill', 'Kill GarlicMgr'), status.error || t('shutdown.cleanup_unconfirmed', 'Cleanup could not be confirmed'), true);
         return;
       }
       if (status.state === 'running' && status.pid !== before.pid) {
@@ -5759,20 +6098,22 @@ async function shutdown() {
         return;
       }
     }
+    showResult(t('nav.kill', 'Kill GarlicMgr'), t('shutdown.still_waiting', 'Still waiting for cleanup. Check again.'), true);
     log(t('shutdown.still_waiting', 'Still waiting for shutdown cleanup. Completion has not been confirmed; use Kill GarlicMgr again to check or retry.'), 'warn');
   } catch (error) {
     if (error && error.shutdownServerError) {
+      showResult(t('nav.kill', 'Kill GarlicMgr'), error.message, true);
       log(t('shutdown.failed', 'Shutdown failed: {error}. Use Kill GarlicMgr again to retry.', {error: error.message}), 'err');
     } else if (accepted) {
       log(t('shutdown.disconnected_warning', 'Disconnected while waiting for shutdown. This does not confirm a clean exit; refresh the page to check the console.'), 'warn');
       showResult(t('shutdown.disconnected', 'GarlicMgr disconnected'),
         t('shutdown.connection_closed', 'The connection closed while waiting. A clean exit has not been confirmed. Refresh the page to check.'));
     } else {
+      showResult(t('nav.kill', 'Kill GarlicMgr'), t('shutdown.unreachable', 'Could not reach GarlicMgr. Try again.'), true);
       log(t('shutdown.unreachable', 'Could not contact GarlicMgr to request shutdown. Refresh the page and retry.'), 'err');
     }
   } finally {
     shutdown.pending = false;
-    buttons.forEach((button, index) => { button.disabled = disabled[index]; });
   }
 }
 
@@ -5785,6 +6126,10 @@ async function init() {
   updateDrawer();
   await loadUsers();
   await load();
+  if (window.innerWidth <= 768 && matchingSaves().length) {
+    drawerOpen = true;
+    updateDrawer();
+  }
   setInterval(() => {
     if (tab !== 'settings') return;
     refreshAutoStatus();

@@ -6,6 +6,8 @@ const bundle = path.join(__dirname, '..', 'src', 'i18n');
 const scripts = fs.readdirSync(bundle).filter(name => name.endsWith('.js'))
     .map(name => fs.readFileSync(path.join(bundle, name), 'utf8')).join('\n');
 const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.html'), 'utf8')
+  .replace('"__MARKDOWN_IT__";', () => fs.readFileSync(path.join(__dirname, '..', 'third_party',
+    'markdown-it', 'markdown-it-15.2.1.min.js'), 'utf8'))
   .replace('"__I18N_DICTIONARIES__";', () => scripts);
 
 function makeSfo(format, width, slot) {
@@ -878,4 +880,181 @@ test('system language picks the browser region and respects manual selection', a
     return {selected, saved, reset: localStorage.getItem('garlic_lang')};
   });
   expect(results).toEqual({selected: ['es', 'pt-BR', 'zh-TW', 'zh-CN', 'ar', 'ja', 'en'], saved: 'fr', reset: null});
+});
+
+test('Browse filters saves by game, ID and slot without changing console indexes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-30T12:00:00Z'));
+  await openApp(page);
+  await page.evaluate(() => {
+    const save = { type: 'ps5', uid: curUid, title_id: 'PPSA00001', title_name: 'Gran Turismo' };
+    S = [
+      { ...save, save_name: 'Slot A', mtime: 1700000000 },
+      { ...save, save_name: 'Slot B', mtime: 1760000000 },
+      { ...save, title_name: 'Other game', title_id: 'PPSA00002', save_name: 'Old save' },
+      { ...save, uid: 'different', save_name: 'Other user' },
+      { ...save, type: 'ps4', save_name: 'PS4 only' },
+      { ...save, title_name: 'USB game', title_id: 'PPSA00003', usb: true, save_name: 'USB copy' },
+    ];
+    drawerOpen = true;
+    renderL();
+    updateDrawer();
+  });
+  const search = page.locator('#saveSearch');
+  await expect(page.locator('#svs .sv').first()).toContainText('Gran Turismo');
+  await expect(page.locator('#svs time').first()).toHaveAttribute('datetime', new Date(1760000000000).toISOString());
+  const group = page.locator('[data-branch="PPSA00001"]');
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await group.press('Enter');
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(group).toBeFocused();
+  await expect(page.locator('.save-branch .save-node')).toHaveCount(2);
+  await group.press('Space');
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await search.fill('GRAN');
+  await expect(page.locator('#svs .sn')).toHaveText(['2 saves', 'Slot B', 'Slot A']);
+  await expect(page.locator('#svs')).not.toContainText('Other user');
+  await group.click();
+  await expect(page.locator('.save-slot')).toHaveCount(0);
+  await group.click();
+  await expect(page.locator('.save-slot')).toHaveCount(2);
+  await page.locator('.save-slot .title-dots').first().click();
+  await expect(page.locator('#ctxmenu')).toBeVisible();
+  await page.locator('#saveSearch').click();
+  await search.fill('slot b');
+  await expect(page.locator('#svs .sv')).toHaveCount(1);
+  await expect(page.locator('#svs .save-node')).toHaveAttribute('data-save', '1');
+  await page.locator('#bulkSelectAll').check();
+  expect(await page.evaluate(() => [...bulkSel])).toEqual(['PPSA00001']);
+  await search.fill('ppsa00003');
+  await expect(page.locator('#svs')).toContainText('USB copy');
+  expect(await page.evaluate(() => [...bulkSel])).toEqual([]);
+  await search.fill('missing');
+  await expect(page.locator('#svs')).toContainText('No saves found');
+  await page.locator('#saveClear').click();
+  await expect(search).toHaveValue('');
+  await expect(page.locator('#svs')).toContainText('Other game');
+  await expect(page.locator('#svs time')).toHaveCount(2);
+});
+
+test('Browse shows recent saves and a compact terminal with expandable history', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    S = ['Old', 'Newest', 'Other', 'New'].map((title_name, i) => ({
+      type: 'ps5', uid: curUid, title_name, title_id: 'PPSA0000' + i, save_name: 'Slot ' + i,
+      mtime: [1600000000, 1760000000, 1650000000, 1700000000][i],
+    }));
+    renderL();
+    renderCt();
+    log('Latest message', 'ok');
+  });
+  await expect(page.locator('.recent-save strong')).toHaveText(['Newest', 'New', 'Other']);
+  await page.locator('#saveSearch').fill('old');
+  await expect(page.locator('.recent-save strong')).toHaveText(['Old']);
+  await expect(page.locator('#lastLog')).toHaveText('Latest message');
+  await expect(page.locator('#log')).toBeHidden();
+  await page.locator('.log-head').click();
+  await expect(page.locator('#log')).toBeVisible();
+  await expect(page.locator('.log-head')).toHaveAttribute('aria-expanded', 'true');
+  await page.locator('.log-head').click();
+  await expect(page.locator('#log')).toBeHidden();
+});
+
+for (const width of [390, 1366]) {
+  test(`Shutdown dialog at ${width}px confirms once and handles disconnection`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 });
+    let stops = 0;
+    await openApp(page, {
+      '/api/shutdown/status': route => stops ? route.abort() : json(route, { state: 'running', pid: 11 }),
+      '/api/shutdown': route => {
+        stops++;
+        return json(route, { ok: true, shutdown: 'pending' });
+      },
+    });
+    const dialog = page.locator('#shutdownDialog');
+    const open = async () => {
+      if (width < 1221) await page.locator('.hamburger').click();
+      await page.locator('.shut:visible').click();
+      await expect(dialog).toBeVisible();
+      await expect(page.locator('#shutdownDismiss')).toBeFocused();
+    };
+    await open();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await open();
+    await page.locator('#shutdownDismiss').click();
+    expect(stops).toBe(0);
+    await open();
+    await page.locator('#shutdownAction').click();
+    await expect(page.locator('#shutdownProgress')).toBeVisible();
+    await expect(page.locator('#shutdownAction')).toBeHidden();
+    await expect(dialog).toHaveAttribute('data-state', 'result');
+    await expect(dialog).toContainText('GarlicMgr disconnected');
+    await expect(page.locator('#shutdownAction')).toHaveText('Refresh');
+    expect(stops).toBe(1);
+    await page.locator('#shutdownDismiss').click();
+    await expect(dialog).toBeHidden();
+  });
+}
+
+test('Shutdown shows cleanup failure and retries without sending a second request while draining', async ({ page }) => {
+  let stops = 0;
+  let checks = 0;
+  await openApp(page, {
+    '/api/shutdown/status': route => {
+      checks++;
+      if (checks === 1) return json(route, { state: 'running', pid: 11 });
+      if (checks === 2) return json(route, { state: 'failed', pid: 11, error: 'Native save unmount failed' });
+      if (checks === 3) return json(route, { state: 'draining', pid: 11 });
+      return json(route, { state: 'running', pid: 12 });
+    },
+    '/api/shutdown': route => {
+      stops++;
+      return json(route, { ok: true, shutdown: 'pending' });
+    },
+  });
+  await page.locator('nav .shut').click();
+  await page.locator('#shutdownAction').click();
+  await expect(page.locator('#shutdownMessage')).toHaveText('Native save unmount failed');
+  await page.locator('#shutdownAction').click();
+  await expect(page.locator('#shutdownTitle')).toHaveText('GarlicMgr restarted');
+  expect(stops).toBe(1);
+});
+
+test('Save DB renders Markdown and keeps user HTML, unsafe links and remote media inert', async ({ page }) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const description = [
+    '## Game progress',
+    '**Level 100** and *all quests*',
+    '',
+    '- First slot',
+    '- ~~Old slot~~',
+    '',
+    '[Guide](https://example.org/guide)',
+    '[Unsafe](javascript:alert(1))',
+    '![Cover](https://example.org/image.png)',
+    '<img src=x onerror="window.bad=true">',
+    '<script>window.bad=true</script>',
+  ].join('\n');
+  await openApp(page, {
+    '/api/cloud/garlicsaves/dbcatalog': route => json(route, {entries: [
+      {id: 1, title: 'Example', title_id: 'PPSA25642', description},
+      {id: 2, title: 'Other', title_id: 'CUSA12345', description: 'Line one\nLine two'},
+    ]}),
+  });
+  await page.evaluate(() => switchTab('online'));
+  const card = page.locator('.savedb-description').first();
+  await expect(card.locator('h2')).toHaveText('Game progress');
+  await expect(card.locator('strong')).toHaveText('Level 100');
+  await expect(card.locator('em')).toHaveText('all quests');
+  await expect(card.locator('li')).toHaveCount(2);
+  await expect(card.locator('s')).toHaveText('Old slot');
+  await expect(card.locator('a')).toHaveCount(1);
+  await expect(card.locator('a')).toHaveAttribute('rel', /noopener noreferrer/);
+  await expect(card.locator('img, script, iframe')).toHaveCount(0);
+  await expect(card).toContainText('Cover');
+  await expect(card).toContainText('<script>window.bad=true</script>');
+  expect(await page.evaluate(() => window.bad)).toBeUndefined();
+  await expect(page.locator('.savedb-description').last().locator('br')).toHaveCount(1);
+  expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
