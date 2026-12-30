@@ -6,7 +6,7 @@ PS5 save decrypt/encrypt/browse with embedded web UI.
 
 1. Send `garlic-savemgr.elf` to elfldr
 2. Open `http://<ps5-ip>:8082` in your browser on your PC
-3. Drag and drop files into the browse tab to add/replace files
+3. Mount a save in Browse, then drag in files or a folder. You can also select **Browse Folder** in the save menu. Nested paths are preserved, and existing files require confirmation.
 
 The interface follows your browser's language preferences. Choose a language under **Settings → Interface Language** to override the default for this browser. The GarlicSaves backup, restore and Save DB screens support English, Simplified and Traditional Chinese, Spanish, Brazilian Portuguese, French, German, Italian, Russian, Japanese, Korean, Arabic, Turkish, Polish, Indonesian and Hindi. Some older screens fall back to English.
 

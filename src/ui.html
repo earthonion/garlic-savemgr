@@ -1135,29 +1135,9 @@ function showProgress(pct, loaded, total) {
   el.querySelector('.prog-text').textContent = fmtB(loaded) + ' / ' + fmtB(total) + ' (' + pct + '%)';
 }
 
-/* ── Drag & drop zone setup ────────────────────────── */
-function setupDZ(id, fn) {
-  const el = $(id);
-  if (!el) return;
-  el.ondragover = e => { e.preventDefault(); el.classList.add('over') };
-  el.ondragleave = e => { e.preventDefault(); el.classList.remove('over') };
-  el.ondrop = e => {
-    e.preventDefault(); el.classList.remove('over');
-    if (e.dataTransfer.files.length) fn(e.dataTransfer.files);
-  };
-  const b = el.querySelector('.bbtn');
-  if (b) b.onclick = e => {
-    e.stopPropagation();
-    const i = document.createElement('input');
-    i.type = 'file'; i.multiple = true;
-    i.onchange = () => { if (i.files.length) fn(i.files) };
-    i.click();
-  };
-}
-
 /* ── Folder drag & drop zone setup ────────────────── */
-function setupSaveDZ(fn) {
-  const el = $('dz');
+function setupSaveDZ(fn, id = 'dz') {
+  const el = $(id);
   if (!el) return;
   el.ondragover = e => { e.preventDefault(); el.classList.add('over') };
   el.ondragleave = e => { e.preventDefault(); el.classList.remove('over') };
@@ -1892,7 +1872,7 @@ async function renderSettings() {
   c.innerHTML = languageSettingsHtml();
   const cloudSettings = $('cloudSettings');
   try {
-    const r = await fetch('/api/settings/cloud');
+    const r = await fetch('/api/settings/cloud', {cache: 'no-store'});
     const d = await r.json();
     const cfg = d.config || {};
     const ftp = cfg.ftp || {};
@@ -2121,7 +2101,7 @@ async function saveCloudSettings() {
     const d = await r.json();
     if (d.error) throw new Error(cloudConfigError(d.error));
     log(t('settings.saved', 'Cloud settings saved'), 'ok');
-    renderSettings();
+    await renderSettings();
   } catch (e) {
     log(t('settings.save_failed', 'Save settings failed: {error}', {error: e.message}), 'err');
   }
@@ -2438,8 +2418,8 @@ function driveOAuthCredentials(cfg) {
 async function oauthRefreshAccessToken(cfg) {
   const creds = driveOAuthCredentials(cfg);
   if (!creds.clientId) throw new Error(t('drive.client_id_required', 'OAuth Client ID is required'));
-  if (!creds.clientSecret || creds.clientSecret === '********') throw new Error(t('drive.client_secret_required', 'OAuth Client Secret is required'));
-  if (!creds.refreshToken || creds.refreshToken === '********') throw new Error(t('drive.refresh_token_required', 'OAuth Refresh Token is required'));
+  if (!nonMaskedValue(creds.clientSecret)) throw new Error(t('drive.client_secret_required', 'OAuth Client Secret is required'));
+  if (!nonMaskedValue(creds.refreshToken)) throw new Error(t('drive.refresh_token_required', 'OAuth Refresh Token is required'));
 
   const cacheKey = 'gdrive_oauth_cache_' + creds.clientId.slice(-8);
   const cached = sessionStorage.getItem(cacheKey);
@@ -2566,6 +2546,7 @@ function renderTB() {
           + '<div onclick="closeOpts();cloudBackupSave(si)">' + t('toolbar.cloud_backup', 'Cloud Backup') + '</div>'
           + '<div onclick="closeOpts();dumpUsb()">' + t('toolbar.dump_usb', 'Dump to USB') + '</div>'
           + '<div onclick="closeOpts();ctxUpload()">' + t('common.upload_file', 'Upload File') + '</div>'
+          + '<div onclick="closeOpts();ctxUpload(true)">' + t('drop.browse_folder', 'Browse Folder') + '</div>'
           + '<div class="ctx-del" onclick="closeOpts();um()">' + t('common.unmount', 'Unmount') + '</div>')
       + '</div></div>';
   }
@@ -4118,6 +4099,12 @@ async function importEncryptedOne(save) {
     }
   }
 
+  if (d.account_zero) {
+    log(t('import.account_zero', 'The selected profile has Account ID 0. Activate it before restoring saves.'), 'warn');
+    await unmountUploadedSave();
+    renderCt();
+    return false;
+  }
   if (d.match) {
     /* Account ID matches — proceed to import */
     return await doImportFinish();
@@ -4249,7 +4236,12 @@ async function mountBrw(i) {
   try {
     log(t('saves.mounting', 'Mounting {save}...', {save: s.title_id + '/' + s.save_name}));
     let r = await fetch('/api/mount?idx=' + i);
-    let d = await r.json();
+    let d;
+    try { d = await r.json(); }
+    catch (error) {
+      await unmountUploadedSave();
+      throw error;
+    }
     if (d.error) { log(t('saves.mount_failed', 'Mount failed: {error}', {error: garlicError(d.error)}), 'err'); bsy = false; renderCt(); return }
     mt = true;
     cf = d.files || [];
@@ -4325,7 +4317,7 @@ function renderF() {
     $('ct').oncontextmenu = e => {
       if (!e.target.closest('.fi:not(.dir)')) { e.preventDefault(); showCtxMenu(e, null); }
     };
-    setupDZ('ct', handleBrw);
+    setupSaveDZ(handleBrw, 'ct');
   }
 }
 
@@ -4705,7 +4697,10 @@ function showCtxMenu(e, fname) {
     const fn = esc(fname).replace(/'/g, "\\'");
     items += '<div onclick="ctxDownload(\'' + fn + '\')">' + t('common.download', 'Download') + '</div>';
   }
-  items += '<div onclick="ctxUpload()">' + t('common.upload_file', 'Upload File') + '</div>';
+  if (!S[si]?.usb) {
+    items += '<div onclick="ctxUpload()">' + t('common.upload_file', 'Upload File') + '</div>';
+    items += '<div onclick="ctxUpload(true)">' + t('drop.browse_folder', 'Browse Folder') + '</div>';
+  }
   if (fname) {
     const fn = esc(fname).replace(/'/g, "\\'");
     items += '<div class="ctx-del" onclick="ctxDelete(\'' + fn + '\')">' + t('common.delete', 'Delete') + '</div>';
@@ -4731,10 +4726,12 @@ function ctxDownload(name) {
   log(t('file.downloading', 'Downloading {name}', {name}), 'ok');
 }
 
-function ctxUpload() {
+function ctxUpload(folder = false) {
   closeCtxMenu();
   const i = document.createElement('input');
-  i.type = 'file'; i.multiple = true;
+  i.type = 'file';
+  if (folder) i.webkitdirectory = true;
+  else i.multiple = true;
   i.onchange = () => { if (i.files.length) handleBrw(i.files) };
   i.click();
 }
@@ -5365,40 +5362,44 @@ function confirmReplace(name) {
 
 /* ── Handle file drop in browse mode ───────────────── */
 async function handleBrw(files) {
-  if (bsy || !mt || tab !== 'browse') return;
+  if (bsy || !mt || tab !== 'browse' || S[si]?.usb) return;
   bsy = true;
   try {
     for (let j = 0; j < files.length; j++) {
       const file = files[j];
-      if (file.name.endsWith('.zip')) {
-        log(t('file.extracting', 'Extracting {name} ({size})...', {name: file.name, size: fmtB(file.size)}));
+      const path = savePath(file);
+      if (!path.includes('/') && path.endsWith('.zip')) {
+        log(t('file.extracting', 'Extracting {name} ({size})...', {name: path, size: fmtB(file.size)}));
         const r = await fetch('/api/upload', {
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream' },
           body: file
         });
         const d = await r.json();
+        if (d.error) throw new Error(garlicError(d.error));
         log(t('file.extracted', 'Extracted {count} files', {count: d.files}), 'ok');
       } else {
-        const ck = await fetch('/api/file_exists?name=' + encodeURIComponent(file.name));
+        const ck = await fetch('/api/file_exists?name=' + encodeURIComponent(path));
         const ce = await ck.json();
+        if (ce.error) throw new Error(garlicError(ce.error));
         if (ce.exists) {
-          const ok = await confirmReplace(file.name);
-          if (!ok) { log(t('file.skipped', 'Skipped {name}', {name: file.name})); continue }
+          const ok = await confirmReplace(path);
+          if (!ok) { log(t('file.skipped', 'Skipped {name}', {name: path})); continue }
         }
-        log(t('status.uploading_sized', 'Uploading {name} ({size})...', {name: file.name, size: fmtB(file.size)}));
-        const r = await fetch('/api/upload_file?name=' + encodeURIComponent(file.name), {
+        log(t('status.uploading_sized', 'Uploading {name} ({size})...', {name: path, size: fmtB(file.size)}));
+        const r = await fetch('/api/upload_file?name=' + encodeURIComponent(path), {
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream' },
           body: file
         });
         const d = await r.json();
-        if (d.ok) log(t('file.added', 'Added {name}', {name: file.name}), 'ok');
+        if (d.ok) log(t('file.added', 'Added {name}', {name: path}), 'ok');
         else log(d.error, 'err');
       }
     }
     const r2 = await fetch('/api/files');
     const d2 = await r2.json();
+    if (d2.error) throw new Error(garlicError(d2.error));
     cf = d2.files || [];
     ex = new Set();
     /* folders start collapsed */
@@ -5627,15 +5628,23 @@ async function uploadBlobToDrive(blob, filename, cfg) {
 }
 
 async function loadCloudConfigForAction() {
-  const r = await fetch('/api/settings/cloud');
+  const r = await fetch('/api/settings/cloud', {cache: 'no-store'});
   const d = await r.json();
   if (d.error) throw new Error(garlicError(d.error));
   const cfg = d.config || { provider: 'ftp' };
-  try {
-    const sr = await fetch('/api/settings/cloud/oauth');
+  const drive = cfg.google_drive || {};
+  if (drive.mode !== 'direct' && driveAuthMode(cfg) === 'oauth_refresh' &&
+      (isDriveTarget(cfg) || $('setDriveClientSecret'))) {
+    const sr = await fetch('/api/settings/cloud/oauth', {cache: 'no-store'});
     const sd = await sr.json();
-    if (!sd.error) cfg.google_drive = Object.assign({}, cfg.google_drive || {}, sd);
-  } catch (e) {}
+    if (!sr.ok || sd.error) {
+      const creds = driveOAuthCredentials(cfg);
+      if (!nonMaskedValue(creds.clientSecret) || !nonMaskedValue(creds.refreshToken))
+        throw new Error(garlicError(sd.error || 'Cannot read saved Google Drive settings'));
+    } else {
+      cfg.google_drive = {...drive, ...sd};
+    }
+  }
   return cfg;
 }
 

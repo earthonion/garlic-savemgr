@@ -483,6 +483,76 @@ test('import skips a matching backup only inside the same archive', async ({ pag
   expect(imported).toEqual([1, 3]);
 });
 
+test('Browse uploads folders with relative paths and leaves nested ZIP files intact', async ({page}) => {
+  const uploaded = [];
+  await openApp(page, {
+    '/api/file_exists': route => json(route, {exists: false}),
+    '/api/upload_file': (route, url) => {
+      uploaded.push(url.searchParams.get('name'));
+      return json(route, {ok: true});
+    },
+    '/api/files': route => json(route, {files: []}),
+  });
+  await page.evaluate(async () => {
+    mt = true;
+    tab = 'browse';
+    const files = ['folder/nested/data.bin', 'folder/archive.zip'].map(path =>
+      Object.assign(new File(['data'], path.split('/').pop()), {_path: path}));
+    await handleBrw(files);
+  });
+  expect(uploaded).toEqual(['folder/nested/data.bin', 'folder/archive.zip']);
+});
+
+test('an account ID of zero stops encrypted import before installation', async ({page}) => {
+  let finished = false;
+  await openApp(page, {
+    '/api/import_encrypted': route => json(route, {
+      ok: true, title_id: 'PPSA12345', dir_name: 'DATA', match: true, account_zero: true,
+    }),
+    '/api/import_finish': route => {
+      finished = true;
+      return json(route, {ok: true});
+    },
+  });
+  await page.evaluate(() => importEncrypted([new File([new Uint8Array([2, 0])], 'sdimg_DATA')]));
+  await expect(page.locator('#log')).toContainText('Account ID 0');
+  expect(finished).toBe(false);
+});
+
+test('a malformed mount response releases the temporary mount', async ({page}) => {
+  let unmounted = false;
+  await openApp(page, {
+    '/api/mount': route => route.fulfill({contentType: 'application/json', body: '{"files":[{},,{}]}'}),
+    '/api/unmount': route => {
+      unmounted = true;
+      return json(route, {ok: true});
+    },
+  });
+  await page.evaluate(async () => {
+    S = [{title_id: 'PPSA12345', save_name: 'sdimg_DATA'}];
+    await mountBrw(0);
+  });
+  expect(unmounted).toBe(true);
+});
+
+test('browser Drive access uses saved OAuth values after the form is masked', async ({page}) => {
+  const drive = {mode: 'browser', auth_mode: 'oauth_refresh', folder_id: 'test-folder', client_id: 'test-id'};
+  const masked = {client_secret: '********', refresh_token: '********', access_token: '********'};
+  const cfg = {provider: 'google_drive', google_drive: {...drive, ...masked}, backup_targets: {google_drive: {enabled: true}}};
+  await openApp(page, {
+    '/api/settings/cloud': route => json(route, {config: cfg}),
+    '/api/settings/cloud/oauth': route => json(route, {client_secret: 'test-secret', refresh_token: 'test-refresh'}),
+  });
+  await page.route('https://oauth2.googleapis.com/**', route => json(route, {access_token: 'test-access'}));
+  await page.route('https://www.googleapis.com/**', route => json(route, {
+    name: 'Test folder', mimeType: 'application/vnd.google-apps.folder', capabilities: {canAddChildren: true},
+  }));
+  await page.locator('nav .tab[data-tab="settings"]').click();
+  await expect(page.locator('#setDriveClientSecret')).toHaveValue('********');
+  await page.evaluate(() => testDriveAccess());
+  await expect(page.locator('#log')).toContainText('Drive auth can access folder: Test folder');
+});
+
 test('automatic-backup format defaults to encrypted and survives save', async ({ page }) => {
   const config = {
     enabled: false,

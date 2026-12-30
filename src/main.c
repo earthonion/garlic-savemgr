@@ -257,8 +257,6 @@
              int key_aid = (i - 1) * 65536 + 125830400;
              uint64_t aid = 0;
              if (sceRegMgrGetBin(key_aid, &aid, sizeof(aid)) < 0) return -1;
-             printf("[GarlicMgr] Registry: user '%s' = account %d, aid=%llx\n",
-                    username, i, (unsigned long long)aid);
              *account_id = aid;
              return 0;
          }
@@ -290,6 +288,8 @@
      sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
      printf("[GarlicMgr] %s\n", req.message);
  }
+
+ #include "backup_retention.h"
 
  /* ── Cloud backup config/status ────────────────────────────────── */
  typedef struct {
@@ -346,6 +346,7 @@
      int ftp_enabled;
      int drive_enabled;
      int garlicsaves_enabled;
+     int keep_last;
  } cloud_targets_config_t;
 
  typedef struct {
@@ -491,6 +492,13 @@
          cfg->targets.drive_enabled = (strcmp(cfg->provider, "google_drive") == 0);
          return;
      }
+     const char *keep = json_find_key(targets, "keep_last");
+     if (keep && isdigit((unsigned char)*keep)) {
+         char *tail;
+         long value = strtol(keep, &tail, 10);
+         const char *end = json_skip_ws(tail);
+         if (value <= 1000 && (*end == ',' || *end == '}')) cfg->targets.keep_last = (int)value;
+     }
      cfg->targets.local.enabled = json_get_object_bool_default(targets, "local", "enabled", cfg->targets.local.enabled);
      if (json_get_object_string(targets, "local", "path", cfg->targets.local.path, sizeof(cfg->targets.local.path)) != 0 &&
          json_get_object_string(targets, "local", "folder", cfg->targets.local.path, sizeof(cfg->targets.local.path)) != 0) {
@@ -535,28 +543,7 @@
      return strcmp(s, "********") == 0 || strcmp(s, "__KEEP__") == 0;
  }
 
- static void json_escape(const char *in, char *out, size_t out_sz) {
-     size_t n = 0;
-     if (!out_sz) return;
-     for (const unsigned char *p = (const unsigned char *)in; p && *p && n + 1 < out_sz; p++) {
-         if ((*p == '"' || *p == '\\') && n + 2 < out_sz) {
-             out[n++] = '\\';
-             out[n++] = (char)*p;
-         } else if (*p == '\n' && n + 2 < out_sz) {
-             out[n++] = '\\';
-             out[n++] = 'n';
-         } else if (*p == '\r' && n + 2 < out_sz) {
-             out[n++] = '\\';
-             out[n++] = 'r';
-         } else if (*p == '\t' && n + 2 < out_sz) {
-             out[n++] = '\\';
-             out[n++] = 't';
-         } else if (*p >= 0x20) {
-             out[n++] = (char)*p;
-         }
-     }
-     out[n] = 0;
- }
+ #include "json_escape.h"
 
  static int read_file_limited(const char *path, char **out, size_t max_len) {
      *out = NULL;
@@ -746,6 +733,7 @@
          "    \"queue_for_browser_drive\": %s\n"
          "  },\n"
          "  \"backup_targets\": {\n"
+         "    \"keep_last\": %d,\n"
          "    \"local\": { \"enabled\": %s, \"path\": \"%s\" },\n"
          "    \"usb\": { \"enabled\": %s, \"path\": \"%s\" },\n"
          "    \"ftp\": { \"enabled\": %s },\n"
@@ -784,6 +772,7 @@
          cfg->auto_backup.decrypted ? "true" : "false",
          cfg->auto_backup.both ? "true" : "false",
          cfg->auto_backup.queue_for_browser_drive ? "true" : "false",
+         cfg->targets.keep_last,
          cfg->targets.local.enabled ? "true" : "false", local_path,
          cfg->targets.usb.enabled ? "true" : "false", usb_path,
          cfg->targets.ftp_enabled ? "true" : "false",
@@ -2425,6 +2414,10 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          *local_aid = original_aid;
          return 4;
      }
+     if (!*local_aid) {
+         *local_aid = original_aid;
+         return 5;
+     }
      int result = patch_local_sfo_owner(path, (const uint8_t *)local_aid, uid, is_ps4);
      if (result >= 0) return result;
      if (patch_sfo_account(path, (const uint8_t *)local_aid, &uid) == 0) return 2;
@@ -2441,6 +2434,7 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
          case 1: return "Owner identity recovered from another local save. Full ownership could not be verified; the game may report corrupt data.";
          case 2: return "Full ownership metadata unavailable. Imported with basic account/user changes only; the game may report corrupt data.";
          case 3: return "Ownership changes could not be verified. Imported anyway; the game may report corrupt data.";
+         case 5: return "Selected user has Account ID 0. Activate the account before restoring saves. Original ownership was retained.";
          case 4: return "Selected user Account ID could not be read. Imported with original ownership; the game may report corrupt data.";
          default: return "";
      }
@@ -3378,7 +3372,7 @@ static int cloud_copy_file_atomic(const char *src, const char *dst, char *err, s
 
 static int cloud_copy_staged_zip_target(const char *stage_path, const char *base_path,
                                         const char *title_id, const char *user_id,
-                                        const char *filename, char *out_path, size_t out_path_sz,
+                                        const char *filename, int keep_last, char *out_path, size_t out_path_sz,
                                         char *err, size_t err_sz) {
     if (!base_path || !base_path[0]) {
         snprintf(err, err_sz, "Backup folder is not configured");
@@ -3388,8 +3382,13 @@ static int cloud_copy_staged_zip_target(const char *stage_path, const char *base
     cloud_backup_file_dir(base_path, title_id, user_id, dir, sizeof(dir));
     recursive_mkdir(dir);
     char final_path[MAX_PATH_LEN];
-    snprintf(final_path, sizeof(final_path), "%s/%s", dir, filename);
+    int length = snprintf(final_path, sizeof(final_path), "%s/%s", dir, filename);
+    if (length < 0 || (size_t)length + sizeof(".tmp") > sizeof(final_path)) {
+        snprintf(err, err_sz, "Backup path too long");
+        return -1;
+    }
     if (cloud_copy_file_atomic(stage_path, final_path, err, err_sz) < 0) return -1;
+    prune_backups(dir, filename, keep_last);
     if (out_path && out_path_sz)
         snprintf(out_path, out_path_sz, "%s", final_path);
     return 0;
@@ -4238,7 +4237,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
             target_err[0] = 0;
             target_done++;
             int ok = cloud_copy_staged_zip_target(stage_path, cfg.targets.local.path,
-                                                  target_title, target_user, remote_name,
+                                                  target_title, target_user, remote_name, cfg.targets.keep_last,
                                                   target_path, sizeof(target_path),
                                                   target_err, sizeof(target_err)) == 0;
             if (ok) {
@@ -4261,7 +4260,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
             target_err[0] = 0;
             target_done++;
             int ok = cloud_copy_staged_zip_target(stage_path, cfg.targets.usb.path,
-                                                  target_title, target_user, remote_name,
+                                                  target_title, target_user, remote_name, cfg.targets.keep_last,
                                                   target_path, sizeof(target_path),
                                                   target_err, sizeof(target_err)) == 0;
             if (ok) {
@@ -4704,52 +4703,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
  }
 
  /* ── File listing as JSON ───────────────────────────────────────── */
- static int json_list_dir(char *out, size_t max, const char *base, const char *prefix) {
-     char dirpath[MAX_PATH_LEN];
-     if (prefix[0])
-         snprintf(dirpath, sizeof(dirpath), "%s/%s", base, prefix);
-     else
-         snprintf(dirpath, sizeof(dirpath), "%s", base);
-
-     DIR *d = opendir(dirpath);
-     if (!d) return 0;
-
-     int pos = 0, first = 1;
-     struct dirent *ent;
-     while ((ent = readdir(d))) {
-         if (ent->d_name[0] == '.') continue;
-         char fullpath[MAX_PATH_LEN];
-         snprintf(fullpath, sizeof(fullpath), "%s/%s", dirpath, ent->d_name);
-         struct stat st;
-         if (stat(fullpath, &st) < 0) continue;
-
-         char relpath[MAX_PATH_LEN];
-         if (prefix[0])
-             snprintf(relpath, sizeof(relpath), "%s/%s", prefix, ent->d_name);
-         else
-             snprintf(relpath, sizeof(relpath), "%s", ent->d_name);
-
-         if (!first) {
-             if (out && pos < (int)max - 1) out[pos] = ',';
-             pos++;
-         }
-         first = 0;
-         pos += snprintf(out ? out + pos : NULL, out ? max - pos : 0,
-             "{\"name\":\"%s\",\"dir\":%s,\"size\":%lld}",
-             relpath, S_ISDIR(st.st_mode) ? "true" : "false", (long long)st.st_size);
-         if (S_ISDIR(st.st_mode)) {
-             if (out && pos < (int)max - 1) out[pos] = ',';
-             pos++;
-             int children = json_list_dir(NULL, 0, base, relpath);
-            if (children > 0)
-                pos += json_list_dir(out ? out + pos : NULL, out ? max - pos : 0, base, relpath);
-            else
-                pos--;
-         }
-     }
-     closedir(d);
-     return pos;
- }
+ #include "json_file_list.h"
 
  /* ── Robust recv (retries on EINTR) ─────────────────────────────── */
  static ssize_t recv_all(int sock, void *buf, size_t len) {
@@ -4869,6 +4823,19 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      return 0;
  }
 
+ /* Read stored settings even if an unrelated backup destination is invalid.
+  * Only the backup worker needs all destinations to pass validation. */
+ static int cloud_read_settings(cloud_config_t *cfg, char *err, size_t err_sz) {
+     char *raw = NULL;
+     if (read_file_limited(CLOUD_CONFIG_PATH, &raw, 64 * 1024) < 0) {
+         snprintf(err, err_sz, "Cannot read %s", CLOUD_CONFIG_PATH);
+         return -1;
+     }
+     int result = cloud_parse_config_text(raw, cfg, err, err_sz);
+     free(raw);
+     return result;
+ }
+
  static void cloud_send_settings(int sock) {
      cloud_config_t cfg;
      char err[256] = {0};
@@ -4879,15 +4846,14 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
          snprintf(cfg.drive.mode, sizeof(cfg.drive.mode), "browser");
          cfg.ftp.port = 21;
          snprintf(cfg.ftp.remote_path, sizeof(cfg.ftp.remote_path), "/");
-         char *raw = NULL;
-         if (read_file_limited(CLOUD_CONFIG_PATH, &raw, 64 * 1024) == 0) {
-             char parse_err[128] = {0};
-             cloud_parse_config_text(raw, &cfg, parse_err, sizeof(parse_err));
-             free(raw);
-         }
+         char parse_err[128] = {0};
+         cloud_read_settings(&cfg, parse_err, sizeof(parse_err));
      }
      char cfg_json[32768], err_esc[512], json[34000];
-     cloud_config_to_json(&cfg, cfg_json, sizeof(cfg_json), 1);
+     if (cloud_config_to_json(&cfg, cfg_json, sizeof(cfg_json), 1) < 0) {
+         http_json(sock, "{\"error\":\"Cloud configuration is too large\"}");
+         return;
+     }
      json_escape(err, err_esc, sizeof(err_esc));
      snprintf(json, sizeof(json),
          "{\"ok\":true,\"exists\":%s,\"config_error\":\"%s\","
@@ -4899,7 +4865,7 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
  static void cloud_send_oauth_settings(int sock) {
      cloud_config_t cfg;
      char err[256] = {0};
-     if (cloud_load_config(&cfg, err, sizeof(err)) < 0) {
+     if (cloud_read_settings(&cfg, err, sizeof(err)) < 0) {
          char eesc[512], json[768];
          json_escape(err, eesc, sizeof(eesc));
          snprintf(json, sizeof(json), "{\"error\":\"%s\"}", eesc);
@@ -4937,7 +4903,7 @@ static void gs_local_response(int sock, const char *status, const char *body);
      cloud_config_t cfg, old_cfg;
      char old_err[128];
      cloud_config_t *oldp = NULL;
-     if (cloud_load_config(&old_cfg, old_err, sizeof(old_err)) == 0) oldp = &old_cfg;
+     if (cloud_read_settings(&old_cfg, old_err, sizeof(old_err)) == 0) oldp = &old_cfg;
      if (cloud_parse_config_text(body, &cfg, err, sizeof(err)) < 0) {
          char eesc[512], json[768];
          json_escape(err, eesc, sizeof(eesc));
@@ -4951,6 +4917,9 @@ static void gs_local_response(int sock, const char *status, const char *body);
          gs_local_response(sock, "403 Forbidden", "{\"error\":\"Use the PS5 web interface.\"}");
          return;
      }
+     const char *targets = json_find_key(body, "backup_targets");
+     if (oldp && (!targets || !json_find_key(targets, "keep_last")))
+         cfg.targets.keep_last = oldp->targets.keep_last;
      cloud_merge_secrets(&cfg, oldp);
      if (cloud_save_config(&cfg, err, sizeof(err)) < 0) {
          char eesc[512], json[768];
@@ -5728,6 +5697,10 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          if (!g_mounted) { http_json(sock, "{\"exists\":false}"); return; }
          char fname[512] = {0};
          char *np = strstr(url, "name=");
+         if (np && strlen(np + 5) >= sizeof(fname)) {
+             http_json(sock, "{\"error\":\"File path too long\"}");
+             return;
+         }
          if (np) {
              strncpy(fname, np + 5, sizeof(fname) - 1);
              char *r = fname, *w = fname;
@@ -6039,12 +6012,23 @@ static void gs_local_action(int sock, const char *method, const char *url, const
      if (strcmp(method, "GET") == 0 && strcmp(url, "/api/files") == 0) {
          if (!g_mounted) { http_json(sock, "{\"files\":[]}"); return; }
          int need = snprintf(NULL, 0, "{\"files\":[");
-         need += json_list_dir(NULL, 0, g_mount_point, "");
+         int files_len = json_list_dir(NULL, 0, g_mount_point, "");
+         if (files_len < 0) {
+             http_json(sock, "{\"error\":\"File listing failed\"}");
+             return;
+         }
+         need += files_len;
          need += snprintf(NULL, 0, "]}");
          char *json = malloc(need + 1);
          if (!json) { http_json(sock, "{\"error\":\"Out of memory\"}"); return; }
          int pos = snprintf(json, need + 1, "{\"files\":[");
-         pos += json_list_dir(json + pos, need + 1 - pos, g_mount_point, "");
+         int written = json_list_dir(json + pos, need + 1 - pos, g_mount_point, "");
+         if (written < 0) {
+             free(json);
+             http_json(sock, "{\"error\":\"File listing failed\"}");
+             return;
+         }
+         pos += written;
          snprintf(json + pos, need + 1 - pos, "]}");
          http_json(sock, json);
          free(json);
@@ -6144,9 +6128,11 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                      close(fd);
                  }
                  if (!uname[0]) snprintf(uname, sizeof(uname), "User %s", ue->d_name);
+                 char escaped[sizeof(uname) * 2];
+                 json_escape(uname, escaped, sizeof(escaped));
                  if (!first) json[pos++] = ',';
                  pos += snprintf(json + pos, sizeof(json) - pos,
-                     "{\"id\":\"%s\",\"name\":\"%s\"}", ue->d_name, uname);
+                     "{\"id\":\"%s\",\"name\":\"%s\"}", ue->d_name, escaped);
                  first = 0;
              }
              closedir(home);
@@ -6313,23 +6299,48 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              unmount_save();
              return;
          }
+         char escaped_title[32], escaped_name[sizeof(g_saves[idx].save_name) * 2];
+         char escaped_root[MAX_PATH_LEN * 2];
+         json_escape(tid, escaped_title, sizeof(escaped_title));
+         json_escape(g_saves[idx].save_name, escaped_name, sizeof(escaped_name));
+         json_escape(browse_root, escaped_root, sizeof(escaped_root));
          int need = snprintf(NULL, 0,
              "{\"title_id\":\"%s\",\"save_name\":\"%s\",\"mount\":\"%s\","
              "\"account_id\":\"%s\",\"save_title\":\"%s\",\"sfo_zeroed\":%s,\"db_found\":%s,\"blob_found\":%s,\"files\":[",
-             tid, g_saves[idx].save_name, browse_root, acct_id, save_title,
+             escaped_title, escaped_name, escaped_root, acct_id, save_title,
              sfo_zeroed ? "true" : "false", sfo_db_found ? "true" : "false",
              sfo_from_blob ? "true" : "false");
-         need += json_list_dir(NULL, 0, browse_root, "");
+         int files_len = json_list_dir(NULL, 0, browse_root, "");
+         if (files_len < 0) {
+             g_mount_discard_changes = 1;
+             unmount_save();
+             http_json(sock, "{\"error\":\"File listing failed\"}");
+             return;
+         }
+         need += files_len;
          need += snprintf(NULL, 0, "]}");
          char *json = malloc(need + 1);
-         if (!json) { http_json(sock, "{\"error\":\"Out of memory\"}"); return; }
+         if (!json) {
+             g_mount_discard_changes = 1;
+             unmount_save();
+             http_json(sock, "{\"error\":\"Out of memory\"}");
+             return;
+         }
          int pos = snprintf(json, need + 1,
              "{\"title_id\":\"%s\",\"save_name\":\"%s\",\"mount\":\"%s\","
              "\"account_id\":\"%s\",\"save_title\":\"%s\",\"sfo_zeroed\":%s,\"db_found\":%s,\"blob_found\":%s,\"files\":[",
-             tid, g_saves[idx].save_name, browse_root, acct_id, save_title,
+             escaped_title, escaped_name, escaped_root, acct_id, save_title,
              sfo_zeroed ? "true" : "false", sfo_db_found ? "true" : "false",
              sfo_from_blob ? "true" : "false");
-         pos += json_list_dir(json + pos, need + 1 - pos, browse_root, "");
+         int written = json_list_dir(json + pos, need + 1 - pos, browse_root, "");
+         if (written < 0) {
+             free(json);
+             g_mount_discard_changes = 1;
+             unmount_save();
+             http_json(sock, "{\"error\":\"File listing failed\"}");
+             return;
+         }
+         pos += written;
          snprintf(json + pos, need + 1 - pos, "]}");
          http_json(sock, json);
          free(json);
@@ -7320,17 +7331,18 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          struct stat ex_st;
          int exists = (stat(exist_path, &ex_st) == 0) ? 1 : 0;
 
-         logprintf("[GarlicMgr] import_encrypted: title=%s dir=%s save_aid=%llx user_aid=%llx match=%d exists=%d\n",
-                sfo.title_id, sfo.dir_name,
-                (unsigned long long)sfo.account_id, (unsigned long long)user_aid, match, exists);
+         logprintf("[GarlicMgr] import_encrypted: title=%s dir=%s match=%d exists=%d\n",
+                sfo.title_id, sfo.dir_name, match, exists);
 
-         char json[512];
+         char json[1024], escaped_main[sizeof(sfo.main_title) * 2];
+         json_escape(sfo.main_title, escaped_main, sizeof(escaped_main));
          snprintf(json, sizeof(json),
                   "{\"ok\":true,\"title_id\":\"%s\",\"dir_name\":\"%s\",\"main_title\":\"%s\","
-                  "\"save_aid\":\"%016llX\",\"user_aid\":\"%016llX\",\"match\":%s,\"exists\":%s}",
-                  sfo.title_id, sfo.dir_name, sfo.main_title,
+                  "\"save_aid\":\"%016llX\",\"user_aid\":\"%016llX\",\"match\":%s,\"exists\":%s,\"account_zero\":%s}",
+                  sfo.title_id, sfo.dir_name, escaped_main,
                   (unsigned long long)sfo.account_id, (unsigned long long)user_aid,
-                  match ? "true" : "false", exists ? "true" : "false");
+                  match ? "true" : "false", exists ? "true" : "false",
+                  user_aid_known && !user_aid ? "true" : "false");
          http_json(sock, json);
          return;
      }
@@ -7752,6 +7764,10 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
          char fname[512] = {0};
          char *np = strstr(url, "name=");
+         if (np && strlen(np + 5) >= sizeof(fname)) {
+             http_json(sock, "{\"error\":\"File path too long\"}");
+             return;
+         }
          if (np) {
              strncpy(fname, np + 5, sizeof(fname) - 1);
              /* URL-decode %xx sequences */
@@ -7794,9 +7810,8 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
          int fd = open(filepath, O_CREAT | O_WRONLY | O_TRUNC, 0777);
          if (fd < 0) {
-             char json[256];
-             snprintf(json, sizeof(json), "{\"error\":\"Cannot create %s\"}", fname);
-             http_json(sock, json); return;
+             http_json(sock, "{\"error\":\"Cannot create file in mounted save\"}");
+             return;
          }
 
          if (body_in_buf > clen) body_in_buf = clen;
