@@ -37,6 +37,8 @@ window.GARLIC_I18N['es'] = {
     'common.unknown_error': 'Error desconocido',
     'common.unmount': 'Desmontar',
     'common.yes': 'Sí',
+    'confirm.download_chives': 'Descargar chives.json corregido',
+    'confirm.region_title': '¿Has cambiado la región? ¿Actualizar el ID del título en la copia de chives.json de {old} a {new} para que coincida con param.sfo?',
     'confirm.overwrite_save': 'Se sobrescribirá una partida existente. ¿Continuar?',
     'db.all': 'Todas las plataformas',
     'db.bad_slots': 'El archivo contiene un título no válido o una ranura duplicada.',

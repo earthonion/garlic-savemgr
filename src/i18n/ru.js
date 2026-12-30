@@ -37,6 +37,8 @@ window.GARLIC_I18N['ru'] = {
     'common.unknown_error': 'Неизвестная ошибка',
     'common.unmount': 'Отключить',
     'common.yes': 'Да',
+    'confirm.download_chives': 'Скачать исправленный chives.json',
+    'confirm.region_title': 'Вы изменили регион? Обновить ID игры в копии chives.json с {old} на {new}, чтобы он совпадал с param.sfo?',
     'confirm.overwrite_save': 'Существующее сохранение будет перезаписано. Продолжить?',
     'db.all': 'Все платформы',
     'db.bad_slots': 'В архиве неверный ID игры или повторяющийся слот.',

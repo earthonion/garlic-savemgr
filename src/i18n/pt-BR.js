@@ -37,6 +37,8 @@ window.GARLIC_I18N['pt-BR'] = {
     'common.unknown_error': 'Erro desconhecido',
     'common.unmount': 'Desmontar',
     'common.yes': 'Sim',
+    'confirm.download_chives': 'Baixar chives.json corrigido',
+    'confirm.region_title': 'Você mudou a região? Atualizar o ID do jogo na cópia de chives.json de {old} para {new} para corresponder a param.sfo?',
     'confirm.overwrite_save': 'O save existente será sobrescrito. Continuar?',
     'db.all': 'Todas as plataformas',
     'db.bad_slots': 'O arquivo contém um título inválido ou um slot duplicado.',

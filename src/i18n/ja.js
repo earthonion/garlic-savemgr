@@ -37,6 +37,8 @@ window.GARLIC_I18N['ja'] = {
     'common.unknown_error': '不明なエラー',
     'common.unmount': 'マウント解除',
     'common.yes': 'はい',
+    'confirm.download_chives': '修正済みの chives.json をダウンロード',
+    'confirm.region_title': 'リージョンを変更しましたか？param.sfo に合わせて、chives.json のコピーのタイトル ID を {old} から {new} に変更しますか？',
     'confirm.overwrite_save': '既存のセーブを上書きします。続行しますか？',
     'db.all': 'すべて',
     'db.bad_slots': 'タイトルが無効かスロットが重複しています。',

@@ -37,6 +37,8 @@ window.GARLIC_I18N['de'] = {
     'common.unknown_error': 'Unbekannter Fehler',
     'common.unmount': 'Aushängen',
     'common.yes': 'Ja',
+    'confirm.download_chives': 'Korrigierte chives.json herunterladen',
+    'confirm.region_title': 'Hast du die Region geändert? Die Titel-ID in der Kopie von chives.json von {old} auf {new} ändern, damit sie mit param.sfo übereinstimmt?',
     'confirm.overwrite_save': 'Ein vorhandener Spielstand wird überschrieben. Fortfahren?',
     'db.all': 'Alle Plattformen',
     'db.bad_slots': 'Das Archiv enthält einen ungültigen Titel oder doppelte Speicherplätze.',

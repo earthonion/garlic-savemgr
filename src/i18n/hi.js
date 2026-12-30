@@ -37,6 +37,8 @@ window.GARLIC_I18N['hi'] = {
     'common.unknown_error': 'अज्ञात त्रुटि',
     'common.unmount': 'अनमाउंट करें',
     'common.yes': 'हाँ',
+    'confirm.download_chives': 'सुधारी गई chives.json डाउनलोड करें',
+    'confirm.region_title': 'क्या आपने क्षेत्र बदला है? param.sfo से मिलान करने के लिए chives.json की कॉपी में गेम आईडी {old} से {new} करें?',
     'confirm.overwrite_save': 'मौजूदा सेव बदल जाएगा। आगे बढ़ें?',
     'db.all': 'सभी प्लेटफ़ॉर्म',
     'db.bad_slots': 'आर्काइव में अमान्य शीर्षक या दोहराया गया स्लॉट है।',

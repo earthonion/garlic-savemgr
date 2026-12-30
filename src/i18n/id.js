@@ -37,6 +37,8 @@ window.GARLIC_I18N['id'] = {
     'common.unknown_error': 'Kesalahan tidak dikenal',
     'common.unmount': 'Lepas',
     'common.yes': 'Ya',
+    'confirm.download_chives': 'Unduh chives.json yang telah diperbaiki',
+    'confirm.region_title': 'Apakah Anda mengubah wilayah? Ubah ID judul pada salinan chives.json dari {old} menjadi {new} agar sesuai dengan param.sfo?',
     'confirm.overwrite_save': 'Simpanan yang ada akan ditimpa. Lanjutkan?',
     'db.all': 'Semua platform',
     'db.bad_slots': 'Arsip berisi judul tidak valid atau slot duplikat.',

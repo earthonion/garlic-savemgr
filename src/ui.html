@@ -1855,7 +1855,7 @@ async function garlicPreview(row, uid, panel) {
       if (curUid !== uid || !panel.isConnected || bsy || bulkRunning || cloudBusy || mt) return;
       onlineImporting = true;
       try {
-        await runSaveBatch([blob], 'Import', importSave, async () => chosen);
+        await runSaveBatch([blob], 'Import', save => importSave(save, false), async () => chosen);
       } finally {
         onlineImporting = false;
       }
@@ -3108,8 +3108,10 @@ async function prepareEncryptZips(files) {
     if (!save) saves.push({imgFile, error: t('encrypt.need_decrypted', 'No decrypted save found. Encrypt needs a folder with sce_sys/param.sfo in it, or a ZIP of one.')});
     else if (groups.length === 1 && save.files.some(f => /^online-save\/ps5image$/i.test(f._path))) {
       try {
-        const {titleId} = await detectEncryptPlatform(save.files);
-        const zip = await storeZip(save.files.map(f => [side(f) ? f.name : f._path, f]));
+        const {titleId, isPS4} = await detectEncryptPlatform(save.files);
+        const {sidecar, corrected} = await readChives(save.files, titleId, isPS4, true);
+        const zip = await storeZip(save.files.map(f => [side(f) ? f.name : f._path,
+          f === sidecar && corrected ? corrected : f]));
         saves.push({imgFile: new File([zip], imgFile.name), titleId});
       } catch (e) { saves.push({imgFile, error: e.message}); }
     } else for (const [i, g] of groups.entries()) {
@@ -3224,18 +3226,10 @@ function saveRelativePath(file) {
   return parts.length > 1 ? parts.slice(1).join('/') : parts[0];
 }
 
-/* Source geometry is metadata, never a game file. PS5IMAGE supplies exact
- * fs_ext for older exports which predate this chives.json field. */
-async function preparePfsFiles(files, titleId, isPS4, sfoGeometry) {
+/* Only a deliberate region change on a local save can replace a stale title ID.
+ * Leave the original file and every other sidecar field intact. */
+async function readChives(files, titleId, isPS4, local) {
   const name = f => saveRelativePath(f).toLowerCase();
-  /* An explicit zero is a legacy non-CoW layout, not missing metadata.
-   * Only the known native shape is accepted here; final SFO consistency is
-   * checked by the backend after the actual save files have been uploaded. */
-  const supportedLegacyGeometry = (pfs, size) => pfs.version === 2
-    && pfs.block_size_bytes === 65536 && Number.isInteger(pfs.block_count)
-    && pfs.block_count >= 2 && pfs.block_count <= 1048576
-    && pfs.mode_raw === 13 && pfs.backup_header_count === 1
-    && Number.isSafeInteger(size) && size === pfs.block_count * pfs.block_size_bytes;
   const sidecars = files.filter(f => name(f) === 'chives.json');
   if (sidecars.length > 1) throw new Error(t('encrypt.duplicate_chives', 'Save folder contains more than one chives.json'));
   let info = null;
@@ -3247,9 +3241,36 @@ async function preparePfsFiles(files, titleId, isPS4, sfoGeometry) {
     catch (_) { throw new Error(t('encrypt.invalid_chives', 'Invalid chives.json')); }
     if (!info || Array.isArray(info) || info.schema_version !== 1 || info.platform !== 'PS5')
       throw new Error(t('encrypt.chives_mismatch', 'chives.json schema or platform does not match this save'));
-    if (info.title_id && info.title_id !== titleId)
-      throw new Error(t('encrypt.chives_title_mismatch', 'chives.json title_id does not match param.sfo'));
+    if (info.title_id && info.title_id !== titleId) {
+      const mismatch = () => new Error(t('encrypt.chives_title_mismatch', 'chives.json title_id does not match param.sfo'));
+      if (!local || typeof info.title_id !== 'string' || !/^PPSA\d{5}$/.test(info.title_id))
+        throw mismatch();
+      const message = t('confirm.region_title',
+        'Did you change the region? Update the title ID in the copy of chives.json from {old} to {new} to match param.sfo?',
+        {old: info.title_id, new: titleId});
+      info.title_id = titleId;
+      const corrected = new File([JSON.stringify(info)], 'chives.json', {type: 'application/json'});
+      if (!await showConfirmModal(esc(message), null, null, corrected)) throw mismatch();
+      return {info, sidecar: sidecars[0], corrected};
+    }
   }
+  return {info, sidecar: sidecars[0]};
+}
+
+/* Source geometry is metadata, never a game file. PS5IMAGE supplies exact
+ * fs_ext for older exports which predate this chives.json field. */
+async function preparePfsFiles(files, titleId, isPS4, sfoGeometry, local = false) {
+  const name = f => saveRelativePath(f).toLowerCase();
+  /* An explicit zero is a legacy non-CoW layout, not missing metadata.
+   * Only the known native shape is accepted here; final SFO consistency is
+   * checked by the backend after the actual save files have been uploaded. */
+  const supportedLegacyGeometry = (pfs, size) => pfs.version === 2
+    && pfs.block_size_bytes === 65536 && Number.isInteger(pfs.block_count)
+    && pfs.block_count >= 2 && pfs.block_count <= 1048576
+    && pfs.mode_raw === 13 && pfs.backup_header_count === 1
+    && Number.isSafeInteger(size) && size === pfs.block_count * pfs.block_size_bytes;
+  const {info: source, sidecar} = await readChives(files, titleId, isPS4, local);
+  let info = source;
   const encryptedName = info && info.encrypted_name !== undefined ? info.encrypted_name : '';
   if (typeof encryptedName !== 'string' || encryptedName.length > 255 ||
       (encryptedName && (!/^[^/\\:\x00-\x1f]+$/.test(encryptedName) || encryptedName === '.' || encryptedName === '..')))
@@ -3305,7 +3326,7 @@ async function preparePfsFiles(files, titleId, isPS4, sfoGeometry) {
     throw new Error(t('encrypt.fs_ext_legacy', 'Explicit fs_ext=0 requires supported legacy geometry (version 2, 64 KiB blocks, mode 13, one backup header, full image size)'));
   const reserved = new Set(['chives.json', 'ps5image', 'ps5key', 'ps5param', 'ps5param_size']);
   if (info && encryptedName) info.encrypted_name = encryptedName;
-  return {files: files.filter(f => isPS4 ? !sidecars.includes(f) : !reserved.has(name(f))),
+  return {files: files.filter(f => isPS4 ? f !== sidecar : !reserved.has(name(f))),
     metadata: info === null ? null : JSON.stringify(info), encryptedName};
 }
 
@@ -3348,7 +3369,7 @@ async function encZipDropOne(save, aidv, collect) {
 
 async function encDropOne(files, folderName, aidv, collect) {
   const {titleId, isPS4, savedataBlocks, systemBlocks} = await detectEncryptPlatform(files);
-  const prepared = await preparePfsFiles(files, titleId, isPS4, {savedataBlocks, systemBlocks});
+  const prepared = await preparePfsFiles(files, titleId, isPS4, {savedataBlocks, systemBlocks}, true);
   files = prepared.files;
   log(t('encrypt.detected', 'Detected {platform} save: {title}', {platform: isPS4 ? 'PS4' : 'PS5', title: titleId}), 'ok');
   /* Calculate total size for PFS image sizing */
@@ -3958,7 +3979,7 @@ async function onlineSaveAction(id, index, install) {
 }
 
 /* ── Import drop ───────────────────────────────────── */
-async function importDropOne(files, folderName, isPS4 = false, expected = null) {
+async function importDropOne(files, folderName, isPS4 = false, expected = null, local = false) {
   /* Check for sce_sys/param.sfo in the dropped files */
   let hasSfo = false;
   for (const f of files) {
@@ -3971,8 +3992,7 @@ async function importDropOne(files, folderName, isPS4 = false, expected = null) 
 
   const platform = await detectEncryptPlatform(files);
   isPS4 = platform.isPS4;
-  const prepared = await preparePfsFiles(files, platform.titleId, isPS4,
-    {savedataBlocks: platform.savedataBlocks, systemBlocks: platform.systemBlocks});
+  const prepared = await preparePfsFiles(files, platform.titleId, isPS4, platform, local);
   files = prepared.files;
 
   /* Calculate total size */
@@ -4048,8 +4068,8 @@ function showImportSuccess(d) {
 }
 
 /* ── Import encrypted save ─────────────────────────── */
-async function importSave(save) {
-  if (save.files) return importDropOne(save.files, save.folderName, save.isPS4);
+async function importSave(save, local) {
+  if (save.files) return importDropOne(save.files, save.folderName, save.isPS4, null, local);
   return importEncryptedOne(save);
 }
 
@@ -4063,7 +4083,8 @@ const dropBackups = (saves, id) => {
 };
 
 async function importEncrypted(files) {
-  return runSaveBatch(files, 'Import', importSave, async all => dropBackups(ps4Loose(await gatherSaves(all)), s => savePath(s.imgFile)));
+  return runSaveBatch(files, 'Import', save => importSave(save, true),
+    async all => dropBackups(ps4Loose(await gatherSaves(all)), s => savePath(s.imgFile)));
 }
 
 async function importEncryptedOne(save) {
@@ -4127,7 +4148,7 @@ async function importEncryptedOne(save) {
   }
 }
 
-function showConfirmModal(msg, yesText, noText) {
+function showConfirmModal(msg, yesText, noText, download) {
   return new Promise(resolve => {
     const m = document.createElement('div');
     m.id = 'confirmModal';
@@ -4138,6 +4159,15 @@ function showConfirmModal(msg, yesText, noText) {
       + '<button class="btn grn" style="margin-right:8px" id="cmYes">' + (yesText || t('common.yes', 'Yes')) + '</button>'
       + '<button class="btn red" id="cmNo">' + (noText || t('common.cancel', 'Cancel')) + '</button>'
       + '</div>';
+    if (download) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.style.marginTop = '12px';
+      button.textContent = t('confirm.download_chives', 'Download corrected chives.json');
+      button.onclick = () => dl(download, download.name);
+      m.firstElementChild.appendChild(button);
+    }
     document.body.appendChild(m);
     m.querySelector('#cmYes').onclick = () => { m.remove(); resolve(true); };
     m.querySelector('#cmNo').onclick = () => { m.remove(); resolve(false); };

@@ -37,6 +37,8 @@ window.GARLIC_I18N['zh-TW'] = {
     'common.unknown_error': '未知錯誤',
     'common.unmount': '卸載',
     'common.yes': '是',
+    'confirm.download_chives': '下載已修正的 chives.json',
+    'confirm.region_title': '您變更了地區嗎？是否將 chives.json 副本中的遊戲 ID 從 {old} 更新為 {new}，使其與 param.sfo 一致？',
     'confirm.overwrite_save': '將覆寫現有存檔。確定要繼續？',
     'db.all': '所有平台',
     'db.bad_slots': '壓縮檔內的遊戲 ID 無效或存檔欄位重複。',

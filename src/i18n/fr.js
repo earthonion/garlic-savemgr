@@ -37,6 +37,8 @@ window.GARLIC_I18N['fr'] = {
     'common.unknown_error': 'Erreur inconnue',
     'common.unmount': 'Démonter',
     'common.yes': 'Oui',
+    'confirm.download_chives': 'Télécharger le fichier chives.json corrigé',
+    'confirm.region_title': 'Avez-vous changé de région ? Mettre à jour l’identifiant du jeu dans la copie de chives.json de {old} à {new} pour correspondre à param.sfo ?',
     'confirm.overwrite_save': 'Une sauvegarde existante sera écrasée. Continuer ?',
     'db.all': 'Toutes les plateformes',
     'db.bad_slots': 'Titre invalide ou emplacement en double dans cette archive.',

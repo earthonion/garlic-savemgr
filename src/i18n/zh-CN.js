@@ -331,6 +331,8 @@ window.GARLIC_I18N['zh-CN'] = {
     'editor.image': '图片',
     'editor.image_error': '无法显示此 PNG 图片。',
     'editor.image_unavailable': '无法读取图片',
+    'confirm.download_chives': '下载已修正的 chives.json',
+    'confirm.region_title': '您更改了地区吗？是否将 chives.json 副本中的游戏 ID 从 {old} 更新为 {new}，使其与 param.sfo 一致？',
     'confirm.overwrite_save': '将要覆盖现有存档，确定继续吗？',
     'confirm.delete_title': '删除 {title} 的全部存档？此操作无法撤回。',
     'confirm.delete_title_usb': '从 USB 删除 {title} 的全部存档？主机上的存档不受影响。此操作无法撤回。',

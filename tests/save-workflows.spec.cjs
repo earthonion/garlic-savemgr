@@ -183,6 +183,109 @@ const oldChives = {
   },
 };
 
+for (const withImage of [false, true]) {
+  test(`local region change updates the sidecar in a ${withImage ? 'ZIP' : 'folder'} copy`, async ({ page }) => {
+    await openApp(page);
+    const original = { ...oldChives, title_id: 'PPSA12345', extra: { label: 'keep' } };
+    const sfo = makeSfo(0x0004, 8);
+    const zip = storedZip([['PS5IMAGE', 'image'], ['sce_sys/param.sfo', sfo],
+      ['chives.json', JSON.stringify(original)]]);
+    const result = page.evaluate(async ({ withImage, zip, sfo, original }) => {
+      const decode = bytes => Uint8Array.from(atob(bytes), c => c.charCodeAt(0));
+      if (withImage) {
+        const [save] = await prepareEncryptZips([new File([decode(zip)], 'save.zip')]);
+        const files = await extractOnlineZip(save.imgFile);
+        return JSON.parse(await files.find(f => f.name === 'chives.json').text());
+      }
+      const files = [
+        new File([decode(sfo)], 'sce_sys/param.sfo'),
+        new File([JSON.stringify(original)], 'chives.json'),
+      ];
+      files[0]._path = 'save/sce_sys/param.sfo';
+      const platform = await detectEncryptPlatform(files);
+      const prepared = await preparePfsFiles(files, platform.titleId, false, platform, true);
+      if ((await files[1].text()) !== JSON.stringify(original)) throw new Error('Original sidecar changed');
+      return JSON.parse(prepared.metadata);
+    }, { withImage, zip: zip.toString('base64'), sfo: sfo.toString('base64'), original });
+    await expect(page.locator('#cmYes').locator('../..')).toContainText('PPSA12345');
+    await expect(page.locator('#cmYes').locator('../..')).toContainText('PPSA25642');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download corrected chives.json' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('chives.json');
+    expect(JSON.parse(fs.readFileSync(await file.path(), 'utf8'))).toEqual({ ...original, title_id: 'PPSA25642' });
+    await page.locator('#cmYes').click();
+    const actual = await result;
+    expect(actual.title_id).toBe('PPSA25642');
+    expect(actual.encrypted_name).toBe(original.encrypted_name);
+    if (withImage) expect(actual).toEqual({ ...original, title_id: 'PPSA25642' });
+  });
+}
+
+test('unconfirmed region changes and mismatched online metadata are rejected', async ({ page }) => {
+  await openApp(page);
+  const result = page.evaluate(async metadata => {
+    const files = [new File([JSON.stringify(metadata)], 'chives.json')];
+    const check = local => readChives(files, 'PPSA25642', false, local).then(() => '', e => e.message);
+    return [await check(false), await check(true)];
+  }, { ...oldChives, title_id: 'PPSA12345' });
+  await page.locator('#cmNo').click();
+  expect(await result).toEqual(Array(2).fill('chives.json title_id does not match param.sfo'));
+});
+
+test('matching title IDs skip the region prompt', async ({ page }) => {
+  await openApp(page);
+  const actual = await page.evaluate(async metadata => {
+    const original = JSON.stringify(metadata);
+    const file = new File([original], 'chives.json');
+    const result = await readChives([file], metadata.title_id, false, true);
+    return { corrected: result.corrected ? await result.corrected.text() : null,
+      originalUnchanged: (await file.text()) === original };
+  }, oldChives);
+  expect(actual).toEqual({ corrected: null, originalUnchanged: true });
+  await expect(page.locator('#confirmModal')).toHaveCount(0);
+});
+
+test('multi-slot region repairs keep independent sidecar metadata', async ({ page }) => {
+  await openApp(page);
+  const slots = [
+    { old: 'PPSA12345', current: 'PPSA25642', name: 'sdimg_FIRST', marker: 'first' },
+    { old: 'PPSA54321', current: 'PPSA38500', name: 'sdimg_SECOND', marker: 'second' },
+  ];
+  const result = page.evaluate(async ({ slots, base }) => {
+    window.regionSlotResults = [];
+    window.regionSlotRun = (async () => {
+      for (const slot of slots) {
+        const metadata = { ...base, title_id: slot.old, encrypted_name: slot.name,
+          pfs: { ...base.pfs, block_count: slot.marker === 'first' ? 1024 : 2048 },
+          extra: { marker: slot.marker } };
+        const original = JSON.stringify(metadata);
+        const file = new File([original], 'chives.json');
+        const corrected = await readChives([file], slot.current, false, true);
+        window.regionSlotResults.push({ info: corrected.info,
+          corrected: JSON.parse(await corrected.corrected.text()),
+          originalUnchanged: (await file.text()) === original });
+      }
+      return window.regionSlotResults;
+    })();
+    return window.regionSlotRun;
+  }, { slots, base: oldChives });
+  for (let i = 0; i < slots.length; i++) {
+    await expect(page.locator('#confirmModal')).toContainText(slots[i].old);
+    await expect(page.locator('#confirmModal')).toContainText(slots[i].current);
+    await page.locator('#cmYes').click();
+  }
+  const actual = await result;
+  for (let i = 0; i < slots.length; i++) {
+    const expected = { ...oldChives, title_id: slots[i].current, encrypted_name: slots[i].name,
+      pfs: { ...oldChives.pfs, block_count: slots[i].marker === 'first' ? 1024 : 2048 },
+      extra: { marker: slots[i].marker } };
+    expect(actual[i].info).toEqual(expected);
+    expect(actual[i].corrected).toEqual(expected);
+    expect(actual[i].originalUnchanged).toBe(true);
+  }
+});
+
 for (const legacy of [false, true]) {
   test(`Encrypt accepts a ZIP and ${legacy ? 'keeps the fallback name without' : 'preserves'} encrypted_name`, async ({ page }) => {
     let uploaded = false;

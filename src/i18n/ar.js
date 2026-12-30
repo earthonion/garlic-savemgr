@@ -37,6 +37,8 @@ window.GARLIC_I18N['ar'] = {
     'common.unknown_error': 'خطأ غير معروف',
     'common.unmount': 'فصل الحفظ',
     'common.yes': 'نعم',
+    'confirm.download_chives': 'تنزيل ملف chives.json المصحح',
+    'confirm.region_title': 'هل غيّرت المنطقة؟ هل تريد تحديث معرّف اللعبة في نسخة chives.json من {old} إلى {new} ليطابق param.sfo؟',
     'confirm.overwrite_save': 'سيُستبدل ملف حفظ موجود. هل تريد المتابعة؟',
     'db.all': 'كل المنصات',
     'db.bad_slots': 'عنوان غير صالح أو خانة مكررة في الأرشيف.',

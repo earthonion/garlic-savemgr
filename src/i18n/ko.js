@@ -37,6 +37,8 @@ window.GARLIC_I18N['ko'] = {
     'common.unknown_error': '알 수 없는 오류',
     'common.unmount': '마운트 해제',
     'common.yes': '예',
+    'confirm.download_chives': '수정된 chives.json 다운로드',
+    'confirm.region_title': '지역을 변경했나요? param.sfo와 일치하도록 chives.json 사본의 타이틀 ID를 {old}에서 {new}(으)로 변경할까요?',
     'confirm.overwrite_save': '기존 저장 데이터를 덮어씁니다. 계속할까요?',
     'db.all': '모든 플랫폼',
     'db.bad_slots': '타이틀이 잘못되었거나 슬롯이 중복되었습니다.',

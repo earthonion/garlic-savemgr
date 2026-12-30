@@ -37,6 +37,8 @@ window.GARLIC_I18N['tr'] = {
     'common.unknown_error': 'Bilinmeyen hata',
     'common.unmount': 'Ayır',
     'common.yes': 'Evet',
+    'confirm.download_chives': 'Düzeltilmiş chives.json dosyasını indir',
+    'confirm.region_title': 'Bölgeyi değiştirdiniz mi? param.sfo ile eşleşmesi için chives.json kopyasındaki oyun kimliğini {old} yerine {new} olarak güncellemek ister misiniz?',
     'confirm.overwrite_save': 'Mevcut kaydın üzerine yazılacak. Devam edilsin mi?',
     'db.all': 'Tüm platformlar',
     'db.bad_slots': 'Arşivde geçersiz oyun veya yinelenen yuva var.',

@@ -37,6 +37,8 @@ window.GARLIC_I18N['pl'] = {
     'common.unknown_error': 'Nieznany błąd',
     'common.unmount': 'Odmontuj',
     'common.yes': 'Tak',
+    'confirm.download_chives': 'Pobierz poprawiony plik chives.json',
+    'confirm.region_title': 'Czy zmieniono region? Zmienić identyfikator gry w kopii chives.json z {old} na {new}, aby pasował do param.sfo?',
     'confirm.overwrite_save': 'Istniejący zapis zostanie nadpisany. Kontynuować?',
     'db.all': 'Wszystkie platformy',
     'db.bad_slots': 'Nieprawidłowy tytuł lub powtórzone miejsce zapisu.',

@@ -37,6 +37,8 @@ window.GARLIC_I18N['it'] = {
     'common.unknown_error': 'Errore sconosciuto',
     'common.unmount': 'Smonta',
     'common.yes': 'Sì',
+    'confirm.download_chives': 'Scarica chives.json corretto',
+    'confirm.region_title': 'Hai cambiato regione? Aggiornare l’ID del titolo nella copia di chives.json da {old} a {new} per farlo coincidere con param.sfo?',
     'confirm.overwrite_save': 'Un salvataggio esistente verrà sovrascritto. Continuare?',
     'db.all': 'Tutte le piattaforme',
     'db.bad_slots': 'Titolo non valido o slot duplicato nell’archivio.',
