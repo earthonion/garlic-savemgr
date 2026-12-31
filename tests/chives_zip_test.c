@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "CMP/chives.h"
+#include "CMP/metadata_layout.h"
 #include "CMP/save_usage.h"
 
 static void put16(uint8_t *p, uint16_t value) {
@@ -106,6 +107,48 @@ static void usage_uses_measured_capacity(void) {
     assert(usage.estimated == 0);
 }
 
+static chives_geometry_t legacy_geometry(uint64_t blocks) {
+    chives_geometry_t geometry = {
+        .version = 2, .block_count = blocks,
+        .original_image_size_bytes = blocks * 65536,
+        .block_size_bytes = 65536, .backup_header_count = 1,
+        .has_fs_ext = 1, .mode_raw = 13
+    };
+    return geometry;
+}
+
+static void autosize_preserves_capacity_and_updates_sfo(void) {
+    chives_geometry_t geometry = legacy_geometry(64);
+    assert(garlic_legacy_autosize(&geometry, 50 * 65536) == 1);
+    assert(geometry.block_count == 80);
+    assert(geometry.original_image_size_bytes == 80 * 65536);
+    assert(garlic_legacy_autosize(&geometry, 50 * 65536) == 0);
+
+    chives_geometry_t small = legacy_geometry(64);
+    assert(garlic_legacy_autosize(&small, 65536) == 0);
+    assert(small.block_count == 64);
+
+    uint8_t sfo[160] = {0};
+    put32(sfo, 0x46535000);
+    put32(sfo + 4, 0x101);
+    put32(sfo + 8, 68);
+    put32(sfo + 12, 128);
+    put32(sfo + 16, 3);
+    memcpy(sfo + 68, "FORMAT\0SAVEDATA_BLOCKS\0SYSTEM_BLOCKS\0", 37);
+    put16(sfo + 20, 0); put16(sfo + 22, 0x0204);
+    put32(sfo + 24, 3); put32(sfo + 28, 4); put32(sfo + 32, 0);
+    put16(sfo + 36, 7); put16(sfo + 38, 0x0004);
+    put32(sfo + 40, 8); put32(sfo + 44, 8); put32(sfo + 48, 8);
+    put16(sfo + 52, 23); put16(sfo + 54, 0x0004);
+    put32(sfo + 56, 8); put32(sfo + 60, 8); put32(sfo + 64, 16);
+    memcpy(sfo + 128, "ppr", 3);
+    put32(sfo + 136, 64);
+    assert(garlic_legacy_sfo_normalize(&geometry, sfo, sizeof(sfo)) == 1);
+    assert(chives_le64(sfo + 136) == 80);
+    assert(chives_le64(sfo + 144) == 0);
+    assert(!memcmp(sfo + 128, "ppr", 3));
+}
+
 int main(void) {
     empty_deflate();
     empty_stored();
@@ -113,6 +156,7 @@ int main(void) {
     oversized_declaration();
     encrypted_name_metadata();
     usage_uses_measured_capacity();
+    autosize_preserves_capacity_and_updates_sfo();
     puts("chives ZIP and metadata tests passed");
     return 0;
 }

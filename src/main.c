@@ -33,6 +33,7 @@
  #include "sqlite3.h"
  #include "url_query.h"
  #include "file_copy.h"
+ #include "plugin_write.h"
  #include "CMP/ps5param.h"
  #include "CMP/pfs_rebuild.h"
  #include "CMP/lifecycle.h"
@@ -2575,6 +2576,25 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      return read_sfo_file(sfo_path, buf, bufsize);
  }
 
+ static int normalize_fresh_legacy_sfo(void) {
+     if (!g_image_fresh || !g_mounted || !g_mounted_path[0]) return 0;
+     chives_geometry_t geometry;
+     if (chives_read_image(g_mounted_path,&geometry) < 0) return -1;
+     if (geometry.is_ps4 || !garlic_legacy_geometry_matches(&geometry)) return 0;
+     uint64_t blocks = geometry.block_count - geometry.fs_ext;
+     char path[MAX_PATH_LEN];
+     snprintf(path,sizeof(path),"%s/sce_sys/param.sfo",g_mount_point);
+     uint8_t sfo[0x8000];
+     int size = read_sfo_file(path,sfo,sizeof(sfo));
+     if (size <= 0) return -1;
+     if (chives_sfo_blocks_mem(sfo,(size_t)size,"SAVEDATA_BLOCKS") == blocks) return 0;
+     if (!garlic_legacy_sfo_normalize(&geometry,sfo,(size_t)size) ||
+         install_sfo_file(path,sfo,(uint32_t)size) < 0) return -1;
+     logprintf("[GarlicMgr] Updated fresh legacy SFO allocation to %llu data blocks\n",
+               (unsigned long long)blocks);
+     return 0;
+ }
+
  /* CMP layout-aware PS5 metadata finalization: CMP/pfs_rebuild.c. */
 
  /* Measure the selected mount before unmounting; parent /data or another
@@ -2934,6 +2954,10 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
  }
 
  static int pack_mounted_layer(int sock, const char *title) {
+     if (normalize_fresh_legacy_sfo() < 0) {
+         http_json(sock,"{\"error\":\"Cannot update param.sfo for the resized save image\"}");
+         return -1;
+     }
      char error[256] = {0};
      int packed = second_layer_pack_mount(g_mount_point, title, error, sizeof(error));
      if (packed < 0) {
@@ -2952,7 +2976,13 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      char sidecar[MAX_PATH_LEN], title[16];
      snprintf(sidecar, sizeof(sidecar), "%s/chives.dat", g_mount_point);
      struct stat info;
-     if (stat(sidecar, &info) < 0 && errno == ENOENT) return 0;
+     if (stat(sidecar, &info) < 0 && errno == ENOENT) {
+         if (normalize_fresh_legacy_sfo() < 0) {
+             http_json(sock,"{\"error\":\"Cannot update param.sfo for the resized save image\"}");
+             return -1;
+         }
+         return 0;
+     }
      if (mounted_title_id(title) < 0 || !second_layer_handles_title(title)) {
          http_json(sock, "{\"error\":\"Cannot match chives.dat to a supported save title\"}");
          return -1;
@@ -4636,6 +4666,27 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      }
      return 0;
  }
+ static int chives_zip_allocated_bytes(const uint8_t *data, size_t len, uint64_t *out) {
+     size_t off = 0, size;
+     const uint8_t *payload;
+     char name[MAX_PATH_LEN];
+     uint64_t total = 0;
+     int ret;
+     while ((ret = chives_zip_next(data, len, &off, name, sizeof(name), &payload, &size)) > 0) {
+         const char *base = strrchr(name, '/');
+         base = base ? base + 1 : name;
+         if (chives_is_sidecar(name) || !strcmp(base,"PS5PARAM") ||
+             !strcmp(base,"PS5PARAM_SIZE") || !strcmp(base,"PS5KEY") ||
+             !strcmp(base,"PS5IMAGE") || !size) continue;
+         if (size > UINT64_MAX - 65535) return -1;
+         uint64_t allocated = ((size + 65535) / 65536) * 65536;
+         if (allocated > UINT64_MAX - total) return -1;
+         total += allocated;
+     }
+     if (ret < 0) return -1;
+     *out = total;
+     return 0;
+ }
  static int extract_zip(const char *dest, const uint8_t *data, size_t len) {
      static const char sfo_suffix[] = "sce_sys/param.sfo";
      size_t off=0,size,prefix_len=0,sfo_size=0;
@@ -4780,15 +4831,15 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
  }
 
 
- static int read_request_body(int sock, char *req, int n, char *iobuf,
+ static int read_request_body(int sock, char *req, int n, char *iobuf, size_t max_len,
                               char **out, size_t *out_len, char *err, size_t err_sz) {
      *out = NULL;
      *out_len = 0;
      size_t clen = 0;
      char *cl = strcasestr(req, "Content-Length:");
      if (cl) clen = strtoul(cl + 15, NULL, 10);
-     if (clen == 0 || clen > 64 * 1024) {
-         snprintf(err, err_sz, "Invalid settings body size");
+     if (clen == 0 || clen > max_len) {
+         snprintf(err, err_sz, "Invalid request body size");
          return -1;
      }
      char *body_start = strstr(req, "\r\n\r\n");
@@ -4891,7 +4942,7 @@ static void gs_local_response(int sock, const char *status, const char *body);
      char err[256] = {0};
      char *body = NULL;
      size_t body_len = 0;
-     if (read_request_body(sock, req, n, iobuf, &body, &body_len, err, sizeof(err)) < 0) {
+     if (read_request_body(sock, req, n, iobuf, 64 * 1024, &body, &body_len, err, sizeof(err)) < 0) {
          char eesc[512], json[768];
          json_escape(err, eesc, sizeof(eesc));
          snprintf(json, sizeof(json), "{\"error\":\"%s\"}", eesc);
@@ -5335,6 +5386,91 @@ static void gs_local_response(int sock, const char *status, const char *body) {
         "HTTP/1.1 %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n"
         "Content-Length: %zu\r\nConnection: close\r\n\r\n", status, strlen(body));
     if (send_all_fd(sock, header, (size_t)n) == 0) send_all_fd(sock, body, strlen(body));
+}
+
+static int plugin_slot_matches(const save_entry_t *save, const char *url) {
+    char uid[32], title[32], slot[256];
+    return !save->is_usb && !save->is_backup &&
+        !url_query_param(url, "uid", uid, sizeof(uid)) && !strcmp(uid, save->user_id) &&
+        !url_query_param(url, "title", title, sizeof(title)) && !strcmp(title, save->title_id) &&
+        !url_query_param(url, "slot", slot, sizeof(slot)) && !strcmp(slot, save->save_name);
+}
+
+/* Edit a disposable copy for titles that use the existing decrypted export
+ * format. Only the selected, finalized file is copied back into the mount. */
+static int plugin_commit(const char *path, const char *stage, const char *staged_path,
+                         const char *title, char *iobuf) {
+    struct stat original, edited;
+    char err[256], *data = NULL;
+    if (lstat(path, &original) < 0 || !S_ISREG(original.st_mode) ||
+        second_layer_pack_mount(stage, title, err, sizeof(err)) < 0 ||
+        lstat(staged_path, &edited) < 0 || !S_ISREG(edited.st_mode) ||
+        read_file_limited(staged_path, &data, PLUGIN_MAX_BYTES * 2) < 0) {
+        free(data);
+        return -1;
+    }
+    int result = plugin_write(path, &original, data, (size_t)edited.st_size, iobuf, BUF_SIZE);
+    free(data);
+    return result;
+}
+
+static void plugin_file(int sock, char *req, int n, char *iobuf, const char *url, int apply) {
+    char name[512], path[MAX_PATH_LEN], stage[MAX_PATH_LEN] = {0}, staged_path[MAX_PATH_LEN];
+    if (!gs_local_request(sock, req) || !g_mounted || g_mount_discard_changes ||
+        g_mounted_idx < 0 || g_mounted_idx >= g_save_count || g_ed_dirty) {
+        http_json(sock, "{\"error\":\"Open a writable save in the local interface first\"}");
+        return;
+    }
+    const save_entry_t *save = &g_saves[g_mounted_idx];
+    if (!plugin_slot_matches(save, url) || strcmp(save->path, g_mounted_path) ||
+        url_query_param(url, "name", name, sizeof(name)) || !chives_path_safe(name) ||
+        strchr(name, '/') || name[0] == '.' || chives_is_sidecar(name) ||
+        !strcasecmp(name, "keystone") || strcasestr(name, ".sfo") ||
+        snprintf(path, sizeof(path), "%s/%s", g_mount_point, name) >= (int)sizeof(path)) {
+        http_json(sock, "{\"error\":\"Invalid plugin target\"}");
+        return;
+    }
+    const char *source = path;
+    if (second_layer_handles_title(save->title_id)) {
+        if (stage_decrypted_export(save->title_id, stage) < 0 ||
+            snprintf(staged_path, sizeof(staged_path), "%s/%s", stage, name) >= (int)sizeof(staged_path)) {
+            if (stage[0]) clear_export_stage(stage);
+            http_json(sock, "{\"error\":\"Cannot prepare this save for editing\"}");
+            return;
+        }
+        source = staged_path;
+    }
+    char *body = NULL;
+    if (!apply) {
+        struct stat st;
+        if (lstat(source, &st) == 0 && S_ISREG(st.st_mode) &&
+            read_file_limited(source, &body, PLUGIN_MAX_BYTES) == 0)
+            http_send(sock, "200 OK", "application/octet-stream", body, (int)st.st_size);
+        else
+            http_json(sock, "{\"error\":\"Cannot read this save file\"}");
+    } else {
+        char size[24] = {0}, *end, err[80];
+        size_t length = 0;
+        url_query_param(url, "size", size, sizeof(size));
+        size_t old_size = strtoul(size, &end, 10);
+        int ok = !*end && old_size && old_size <= PLUGIN_MAX_BYTES &&
+            read_request_body(sock, req, n, iobuf, 2 * PLUGIN_MAX_BYTES, &body, &length, err, sizeof(err)) == 0 &&
+            length > old_size && length - old_size <= PLUGIN_MAX_BYTES &&
+            plugin_replace(source, body, old_size, length - old_size, iobuf, BUF_SIZE) == 0;
+        if (ok && stage[0])
+            ok = plugin_commit(path, stage, staged_path, save->title_id, iobuf) == 0;
+        if (ok) {
+            free(g_ed_buf);
+            g_ed_buf = NULL;
+            g_ed_size = 0;
+            g_ed_name[0] = 0;
+            http_json(sock, "{\"ok\":true}");
+        } else {
+            http_json(sock, "{\"error\":\"File changed or replacement failed. Reopen the save.\"}");
+        }
+    }
+    free(body);
+    if (stage[0]) clear_export_stage(stage);
 }
 
 static void gs_local_action(int sock, const char *method, const char *url, const char *req) {
@@ -6195,13 +6331,20 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
      /* GET /api/mount?idx=N */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/mount", 10) == 0) {
-         if (g_mounted) unmount_save();
-
          int idx = -1;
-         char *p = strstr(url, "idx=");
-         if (p) idx = atoi(p + 4);
+         char index[32];
+         if (!url_query_param(url, "idx", index, sizeof(index))) idx = atoi(index);
          if (idx < 0 || idx >= g_save_count) {
              http_json(sock, "{\"error\":\"Invalid index\"}"); return;
+         }
+
+         if (strstr(url, "&slot=") && (g_mounted || !plugin_slot_matches(&g_saves[idx], url))) {
+             http_json(sock, "{\"error\":\"Save selection changed or another save is mounted\"}");
+             return;
+         }
+         if (g_mounted && unmount_save() < 0) {
+             http_json(sock, "{\"error\":\"Previous save could not be unmounted\"}");
+             return;
          }
 
          /* Check if this is a decrypted folder (USB) — just list contents, no mount */
@@ -7395,6 +7538,20 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          if (img_size < 32 * 1024 * 1024)
              img_size = 32 * 1024 * 1024;
          img_size = ((img_size + 32767) / 32768) * 32768;
+         int physical_sfo = preserve_geometry && chives_zip_physical_sfo(tar_data,received,&original);
+         if (physical_sfo) {
+             uint64_t allocated, previous_blocks = original.block_count;
+             int grown;
+             if (chives_zip_allocated_bytes(tar_data,received,&allocated) < 0 ||
+                 (grown = garlic_legacy_autosize(&original,allocated)) < 0) {
+                 free(tar_data);
+                 http_json(sock,"{\"error\":\"Invalid or excessive PS5 save allocation\"}"); return;
+             }
+             if (grown)
+                 logprintf("[GarlicMgr] Auto-sized legacy PFS: allocated=%llu blocks=%llu -> %llu\n",
+                     (unsigned long long)allocated,(unsigned long long)previous_blocks,
+                     (unsigned long long)original.block_count);
+         }
          if (preserve_geometry)
              img_size = original.block_count * (uint64_t)original.block_size_bytes;
 
@@ -7402,8 +7559,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
           * compact CoW image needs the same allocation as /api/create_pfs. */
          int compact_cow = preserve_geometry && !has_image && original.fs_ext &&
                            original.block_size_bytes == 65536;
-         int native_allocation = compact_cow ||
-             (preserve_geometry && chives_zip_physical_sfo(tar_data,received,&original));
+         int native_allocation = compact_cow || physical_sfo;
          /* Only legacy full exports supply a backing image. Compact archives
           * use the standard create path with their validated geometry. */
          if (has_image && preserve_geometry && original.fs_ext) {
@@ -7758,6 +7914,12 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          return;
      }
 
+     if (!strcmp(method, "POST") && (!strncmp(url, "/api/plugins/read?", 18) ||
+                                    !strncmp(url, "/api/plugins/apply?", 19))) {
+         plugin_file(sock, req, n, iobuf, url, !strncmp(url, "/api/plugins/apply?", 19));
+         return;
+     }
+
      /* POST /api/upload_file?name=<path> -> write raw file into mounted save */
      if (strcmp(method, "POST") == 0 && strncmp(url, "/api/upload_file", 16) == 0) {
          if (!g_mounted) { http_json(sock, "{\"error\":\"No save mounted\"}"); return; }
@@ -7961,10 +8123,11 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          g_enc_ps4 = is_ps4;
 
          /* Parse optional size (default 256MB) */
-         uint64_t img_size = 256 * 1024 * 1024;
+         uint64_t img_size = 256 * 1024 * 1024, allocated_size = 0;
          char *sp = strstr(url, "size=");
          if (sp) {
              uint64_t req_size = strtoull(sp + 5, NULL, 10);
+             allocated_size = req_size;
              if (req_size > 0) {
                  /* Add 25% overhead + 4MB, min 32MB */
                  img_size = req_size + (req_size / 4) + (4 * 1024 * 1024);
@@ -7972,12 +8135,30 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                      img_size = 32 * 1024 * 1024;
              }
          }
+         char *allocated_param = strstr(url,"allocated=");
+         if (allocated_param) {
+             uint64_t requested = strtoull(allocated_param + 10,NULL,10);
+             if (requested) allocated_size = requested;
+         }
          img_size = ((img_size + 32767) / 32768) * 32768;
          if (preserve_geometry) {
+             uint64_t source_size = original.original_image_size_bytes;
+             if (!is_ps4 && original.block_size_bytes == 65536 && original.has_fs_ext &&
+                 !original.fs_ext && allocated_size) {
+                 uint64_t previous_blocks = original.block_count;
+                 int grown = garlic_legacy_autosize(&original,allocated_size);
+                 if (grown < 0) {
+                     http_json(sock,"{\"error\":\"Invalid or excessive PS5 save allocation\"}"); return;
+                 }
+                 if (grown)
+                     logprintf("[GarlicMgr] Auto-sized legacy PFS: allocated=%llu blocks=%llu -> %llu\n",
+                         (unsigned long long)allocated_size,(unsigned long long)previous_blocks,
+                         (unsigned long long)original.block_count);
+             }
              img_size = original.block_count * (uint64_t)original.block_size_bytes;
              logprintf("[GarlicMgr] Restoring PFS: blocks=%llu blockSize=%u logical=%llu physical_original=%llu\n",
                  (unsigned long long)original.block_count,original.block_size_bytes,
-                 (unsigned long long)img_size,(unsigned long long)original.original_image_size_bytes);
+                 (unsigned long long)img_size,(unsigned long long)source_size);
          } else {
              logprintf("[GarlicMgr] No chives.json: using estimated image size; SFO blocks do not describe PFS geometry\n");
          }
@@ -8573,6 +8754,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  snprintf(json, sizeof(json), "{\"error\":\"Mount failed: %d\"}", ret);
                  http_json(sock, json); return;
              }
+             g_mount_discard_changes = 1;
 
              /* Parse param.sfo from mounted save */
              char sfo_path[MAX_PATH_LEN];
@@ -8706,7 +8888,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
              /* Save path before unmount */
              char tmp_path[MAX_PATH_LEN];
-             snprintf(tmp_path, sizeof(tmp_path), "%s", g_mounted_path);
+             snprintf(tmp_path, sizeof(tmp_path), "%s", g_local_copy[0] ? g_local_copy : g_mounted_path);
              /* PS5: capture the resigned SFO for the image's header blob */
              uint8_t usb_sfo[0x8000];
              uint32_t usb_sfo_len = 0;
@@ -8717,6 +8899,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  }
                  usb_sfo_len = (uint32_t)sn;
              }
+             g_local_copy[0] = 0;
              if (unmount_save() < 0) {
                  http_json(sock, "{\"error\":\"Native save finalization failed; save was not installed\"}"); return;
              }

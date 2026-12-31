@@ -391,6 +391,106 @@
       .backup-row button { width: 100% }
     }
 
+    .plugin-panel {
+      display: grid; grid-template-columns: clamp(225px, 19vw, 280px) minmax(0, 1fr);
+      flex: 1; min-height: 0; overflow-wrap: anywhere;
+    }
+    .plugin-sidebar {
+      display: flex; flex-direction: column; background: var(--s1);
+      border-inline-end: 1px solid var(--bd); min-height: 0; padding: 20px 12px 14px;
+    }
+    .plugin-sidebar h2 {
+      font-size: 12px; font-weight: 600; color: var(--dm); letter-spacing: .08em;
+      text-transform: uppercase; margin: 0 10px 12px;
+    }
+    #pluginList { flex: 1; overflow-y: auto; padding: 4px; min-height: 0 }
+    .plugin-card {
+      width: 100%; display: flex; align-items: center; gap: 12px; text-align: start;
+      font: inherit; color: var(--tx); border-radius: 9px; padding: 14px 12px;
+      background: transparent; border: 1px solid transparent; cursor: pointer;
+    }
+    .plugin-card > span:first-child { flex: 1; min-width: 0 }
+    .plugin-card strong { display: block; font-weight: 600; font-size: 14px }
+    .plugin-card small, .plugin-subtitle { color: var(--dm); font-size: 12px }
+    .plugin-card:hover { background: var(--s2) }
+    .plugin-card[aria-pressed="true"] { background: var(--gl); border-color: #50548c; color: #c7cbff }
+    .plugin-card[aria-pressed="true"] small { color: #b9c1ff }
+    .plugin-card:disabled { cursor: wait; opacity: .6 }
+    .plugin-count { font-size: 12px; min-width: 30px; text-align: center; padding: 3px 8px;
+      background: var(--s3); border-radius: 6px; color: #c9cfe2; font-variant-numeric: tabular-nums }
+    #pluginAdd { display: flex; align-items: center; justify-content: center; gap: 8px;
+      margin: 10px 4px 0; padding: 11px 10px; border: 1px solid var(--bd); background: var(--s2) }
+    #pluginAdd:hover { background: var(--s3); box-shadow: none }
+    .plugin-workspace { overflow-y: auto; min-width: 0; min-height: 0; padding: clamp(18px, 2.5vw, 36px) }
+    .plugin-content { max-width: 930px; margin: 0 auto; display: grid; gap: 18px }
+    .plugin-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; justify-content: space-between }
+    .plugin-header h2 { font-size: clamp(19px, 2vw, 24px); line-height: 1.35; letter-spacing: -.04em }
+    .plugin-subtitle { margin-top: 5px }
+    .plugin-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
+    .plugin-secondary {
+      border: 1px solid var(--bd); background: var(--s2); color: var(--tx); border-radius: 7px;
+      font-size: 12px; padding: 9px 13px; cursor: pointer;
+    }
+    .plugin-secondary:hover { background: var(--s3) }
+    #pluginBrowse, #pluginBrowse[hidden] { display: none }
+    #pluginSaves, #pluginFields { display: grid; min-width: 0; gap: 20px }
+    .plugin-group h3 { font-size: 12px; font-weight: 500; color: #b9c1ff; margin-bottom: 9px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px }
+    .plugin-group h3 span { font-size: 12px; color: var(--dm) }
+    .plugin-slots, .plugin-values { border: 1px solid var(--bd); border-radius: 12px; background: var(--s1) }
+    .plugin-slots .plugin-card { padding: 13px 18px; border: 0; border-radius: 0; gap: 16px; min-height: 54px }
+    .plugin-slots .plugin-card + .plugin-card { border-top: 1px solid var(--bd) }
+    .plugin-slots .plugin-card:first-child { border-radius: 11px 11px 0 0 }
+    .plugin-slots .plugin-card:last-child { border-radius: 0 0 11px 11px }
+    .plugin-slots .plugin-card:only-child { border-radius: 11px }
+    .plugin-slots .plugin-card > span:first-child { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
+    .plugin-slots .plugin-card small { font-size: 11px }
+    .plugin-slots .plugin-card strong { font-weight: 500 }
+    .plugin-slots .plugin-card.autosave strong { color: #a5b4fc }
+    .plugin-slots time { color: var(--dm); font-size: 12px; text-align: end; font-variant-numeric: tabular-nums }
+    .plugin-arrow { font-size: 19px; color: #a5b4fc; line-height: 1 }
+    [dir="rtl"] .plugin-arrow { transform: rotate(180deg) }
+    #pluginInstallStatus:empty, #pluginStatus:empty, #pluginSaves:empty, #pluginFields:empty, .plugin-summary:empty { display: none }
+    #pluginStatus, .plugin-summary { color: var(--dm); line-height: 1.7 }
+    #pluginStatus strong { color: var(--tx); font-weight: 600; font-size: 15px }
+    #pluginStatus small { color: var(--dm); margin-inline-start: 10px; font-size: 12px }
+    .plugin-field, .plugin-field-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(85px, 22%) minmax(100px, 30%);
+      align-items: center; gap: 16px; padding: 17px 22px }
+    .plugin-field-head { padding-block: 12px; font-size: 12px; color: var(--dm) }
+    .plugin-field-head span, .plugin-current { text-align: end }
+    .plugin-field { border-top: 1px solid var(--bd) }
+    .plugin-field strong { font-size: 14px; font-weight: 600 }
+    .plugin-current { color: #c0c9dc; font-variant-numeric: tabular-nums; font-size: 15px }
+    .plugin-field input { color: var(--tx); background: var(--bg); border: 1px solid #383e53;
+      padding: 11px 14px; border-radius: 8px; width: 100%; min-width: 0; font-size: 16px; text-align: end;
+      font-variant-numeric: tabular-nums }
+    .plugin-field input:focus { border-color: var(--ac2) }
+    .plugin-field input:invalid { border-color: var(--er) }
+    .plugin-field input[data-changed] { border-color: #7376f7; background: var(--gl) }
+    .plugin-summary { color: #b9c1ff; font-size: 12px }
+    #pluginFields .plugin-actions { justify-content: flex-end }
+    #pluginFields .plugin-actions button { padding: 11px 16px }
+    @media (max-width: 768px) {
+      .plugin-panel { grid-template-columns: minmax(0, 1fr) }
+      .plugin-sidebar { border: 0; padding: 20px 12px }
+      .plugin-panel.has-editor .plugin-sidebar, .plugin-panel:not(.has-editor) .plugin-workspace { display: none }
+      .plugin-workspace { padding: 16px 12px }
+      #pluginBrowse { display: inline-flex }
+      .plugin-content { gap: 15px }
+      .plugin-header { gap: 10px }
+      .plugin-header h2 { font-size: 19px }
+      .plugin-header > div:first-child { width: 100% }
+      .plugin-slots .plugin-card { padding: 12px 14px; gap: 5px; display: grid; grid-template-columns: minmax(0, 1fr) auto }
+      .plugin-slots time { grid-column: 1; text-align: start }
+      .plugin-slots .plugin-arrow { grid-column: 2; grid-row: 1 / 3 }
+      .plugin-field-head { display: none }
+      .plugin-field { padding: 16px; grid-template-columns: minmax(0, 1fr) minmax(95px, 42%); gap: 3px 10px }
+      .plugin-field strong { grid-column: 1 }
+      .plugin-current { grid-column: 1; text-align: start; font-size: 12px; color: var(--dm) }
+      .plugin-current::before { content: attr(data-label) " · " }
+      .plugin-field input { grid-column: 2; grid-row: 1 / 3; padding: 10px; font-size: 16px }
+      #pluginFields .plugin-actions button { flex: 1; min-height: 44px }
+    }
     .drop {
       background: var(--s2); border: 1px dashed rgba(255,255,255,.18); border-radius: 10px;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -720,7 +820,7 @@
         max-height: 60vh; max-height: 60dvh; flex-shrink: 0;
       }
       .main .left.browsing:not(.collapsed) { flex: 1; max-height: none; min-height: 0 }
-      .main .left.browsing:not(.collapsed) + .right { display: none }
+      .main:not(.full) .left.browsing:not(.collapsed) + .right { display: none }
       .main .left.collapsed .svs { display: none }
       .main .left.collapsed { max-height: none }
       .main.full .left { display: none }
@@ -801,6 +901,7 @@
   <button class="tab" data-tab="resign" data-i18n="nav.resign" onclick="switchTab('resign')">Resign</button>
   <button class="tab" data-tab="import" data-i18n="nav.import" onclick="switchTab('import')">Import</button>
   <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
+  <button class="tab" data-tab="plugins" data-i18n="nav.plugins" onclick="switchTab('plugins')">Plugins</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
   <span class="spacer"></span>
   <button class="shut" data-i18n="nav.kill" onclick="shutdown()" aria-haspopup="dialog">Kill GarlicMgr</button>
@@ -814,6 +915,7 @@
   <button class="tab" data-tab="resign" data-i18n="nav.resign" onclick="switchTab('resign')">Resign</button>
   <button class="tab" data-tab="import" data-i18n="nav.import" onclick="switchTab('import')">Import</button>
   <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
+  <button class="tab" data-tab="plugins" data-i18n="nav.plugins" onclick="switchTab('plugins')">Plugins</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
   <button class="shut" data-i18n="nav.kill" onclick="shutdown()" aria-haspopup="dialog">Kill GarlicMgr</button>
   <span class="version" style="font-size:11px;color:var(--dm);padding:0 16px">__VERSION__</span>
@@ -879,6 +981,7 @@
 "__MARKDOWN_IT__";
 </script>
 <script>
+"__PLUGINS__";
 window.GARLIC_I18N = {};
 "__I18N_DICTIONARIES__";
 
@@ -1268,7 +1371,7 @@ function toggleUserDD() {
 }
 
 function selectUser(uid) {
-  if (activeSaveTransfer) return;
+  if (pluginWriting || activeSaveTransfer) return;
   if (onlineImporting) return;
   curUid = uid;
   $('saveSearch').value = '';
@@ -1287,7 +1390,7 @@ document.addEventListener('click', e => {
 
 /* ── Tab switching ─────────────────────────────────── */
 function switchTab(t) {
-  if (onlineImporting || activeSaveTransfer) return;
+  if (onlineImporting || activeSaveTransfer || pluginWriting) return;
   if (encryptResignDialog) closeEncryptResignDialog();
   tab = t;
   document.querySelectorAll('nav .tab, .mob-menu .tab').forEach(b => {
@@ -1647,6 +1750,8 @@ function renderCt() {
   } else if (tab === 'online') {
     renderOnline();
 
+  } else if (tab === 'plugins') {
+    renderPlugins();
   } else if (tab === 'settings') {
     renderSettings();
 
@@ -1659,6 +1764,372 @@ function renderCt() {
       c.innerHTML = browseStart();
     }
   }
+}
+
+let pluginWriting = false;
+const pluginStorageKey = 'garlic_editors_v1';
+function installedPlugins() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(pluginStorageKey) || '[]');
+    return saved.slice(0, 32).map(GarlicPlugins.validateAny);
+  } catch (_) { return []; }
+}
+
+function pluginSlotLabel(plugin, save, file) {
+  if (plugin) return save.save_name.replace(/^sdimg_/i, '');
+  if (file === 'memory.dat') return t('plugins.autosave', 'Autosave');
+  return t('plugins.slot', 'Slot {slot}', {slot: Number(file.slice(4))});
+}
+
+function renderPlugins() {
+  const panel = $('ct');
+  panel.className = 'ct';
+  const plugins = installedPlugins();
+  const editors = [null, ...plugins];
+  const label = plugin => plugin ? plugin.name : 'GTA VI · ' + t('plugins.cash', 'Pocket cash');
+  const matches = plugin => S.map((save, index) => ({
+    save, index, file: GarlicPlugins.target(plugin, save, curUid)
+  })).filter(slot => slot.file).sort((a, b) => (b.save.mtime || 0) - (a.save.mtime || 0));
+  panel.innerHTML = '<div class="plugin-panel"><aside class="plugin-sidebar"><h2>' + t('nav.plugins', 'Plugins') + '</h2>'
+    + '<div id="pluginList"></div><p id="pluginInstallStatus" role="status"></p>'
+    + '<button class="btn" id="pluginAdd">+ ' + t('plugins.install', 'Install JSON plugin') + '</button>'
+    + '<input type="file" id="pluginFile" accept=".json,application/json" hidden></aside>'
+    + '<section class="plugin-workspace"><div class="plugin-content" id="pluginView"></div></section></div>';
+  const layout = panel.firstElementChild;
+  const view = $('pluginView');
+  const list = $('pluginList');
+  const status = $('pluginInstallStatus');
+  for (const plugin of editors) {
+    const count = matches(plugin).length;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'plugin-card';
+    button.setAttribute('aria-pressed', 'false');
+    const name = plugin ? esc(plugin.name) : 'GTA VI';
+    const description = plugin ? plugin.titleId : t('plugins.cash', 'Pocket cash');
+    button.innerHTML = '<span><strong>' + name + '</strong><small>' + description + '</small></span>'
+      + '<span class="plugin-count" aria-label="' + esc(t('saves.count', '{count} saves', {count})) + '">' + count + '</span>';
+    button.onclick = () => {
+      if (pluginWriting) return;
+      layout.classList.add('has-editor');
+      showSaves(plugin);
+    };
+    list.append(button);
+  }
+  $('pluginAdd').onclick = () => $('pluginFile').click();
+  $('pluginFile').onchange = async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = '';
+    try {
+      if (file.size > 32768 || plugins.length >= 32) throw new Error();
+      const plugin = GarlicPlugins.validateAny(JSON.parse(await file.text()));
+      if (plugins.some(p => p.name === plugin.name && p.titleId === plugin.titleId)) throw new Error();
+      localStorage.setItem(pluginStorageKey, JSON.stringify([...plugins, plugin]));
+      if (status.isConnected) {
+        renderPlugins();
+        $('pluginList').lastElementChild.click();
+      }
+    } catch (_) { status.textContent = t('plugins.invalid', 'Invalid or duplicate plugin'); }
+  };
+
+  function showSaves(plugin) {
+    const slots = matches(plugin);
+    for (const [index, button] of [...list.children].entries())
+      button.setAttribute('aria-pressed', String(editors[index] === plugin));
+    view.innerHTML = '<header class="plugin-header"><div><h2>' + esc(label(plugin)) + '</h2>'
+      + '<p class="plugin-subtitle">' + esc(profileLabel(curUid)) + '</p></div>'
+      + '<div class="plugin-actions">'
+      + '<button class="plugin-secondary" id="pluginBrowse">← ' + t('nav.plugins', 'Plugins') + '</button>'
+      + (plugin ? '<button class="plugin-secondary" id="pluginRemove">' + t('common.delete', 'Delete') + '</button>' : '')
+      + '</div></header><div id="pluginSaves"></div><p id="pluginStatus" role="status"></p><div id="pluginFields"></div>';
+    $('pluginBrowse').onclick = () => {
+      layout.classList.remove('has-editor');
+      list.children[editors.indexOf(plugin)].focus();
+    };
+    if (plugin) $('pluginRemove').onclick = () => {
+      localStorage.setItem(pluginStorageKey, JSON.stringify(plugins.filter(p => p !== plugin)));
+      renderPlugins();
+    };
+    if (!slots.length) {
+      $('pluginStatus').textContent = t('plugins.none', 'No compatible saves for this profile.');
+      return;
+    }
+    const groups = new Map();
+    for (const slot of slots) {
+      const id = slot.save.title_id;
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(slot);
+    }
+    for (const [id, group] of groups) {
+      const section = document.createElement('section');
+      section.className = 'plugin-group';
+      const title = document.createElement('h3');
+      title.textContent = id;
+      const count = document.createElement('span');
+      count.textContent = t('saves.count', group.length === 1 ? '{count} save' : '{count} saves', {count: group.length});
+      title.append(count);
+      const rows = document.createElement('div');
+      rows.className = 'plugin-slots';
+      for (const slot of group) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = !plugin && slot.file === 'memory.dat' ? 'plugin-card autosave' : 'plugin-card';
+        const name = pluginSlotLabel(plugin, slot.save, slot.file);
+        button.innerHTML = '<span><strong>' + esc(name) + '</strong><small>' + esc(slot.file) + '</small></span>'
+          + saveTimestamp(slot.save) + '<span class="plugin-arrow" aria-hidden="true">›</span>';
+        button.onclick = () => openPluginSlot(plugin, slot, () => showSaves(plugin));
+        rows.append(button);
+      }
+      section.append(title, rows);
+      $('pluginSaves').append(section);
+    }
+    $('pluginSaves').querySelector('button').focus({preventScroll: true});
+    $('pluginSaves').closest('.plugin-workspace').scrollTop = 0;
+  }
+  showSaves(editors.find(plugin => matches(plugin).length) || null);
+}
+
+function pluginQuery(save, file) {
+  return new URLSearchParams({title: save.title_id, uid: save.uid, slot: save.save_name, name: file});
+}
+
+async function openPluginSlot(plugin, {save, index, file}, back) {
+  if (bsy || pluginWriting || S[index] !== save || save.uid !== curUid) return;
+  const status = $('pluginStatus');
+  if (edHasEdits()) {
+    status.textContent = t('plugins.unsaved', 'Save or discard your current file edits first.');
+    return;
+  }
+  pluginWriting = true;
+  const controls = $('ct').querySelectorAll('button');
+  controls.forEach(button => button.disabled = true);
+  status.textContent = t('common.loading', 'Loading...');
+  try {
+    if (mt && si !== index) {
+      await unmountUploadedSave();
+      mt = false;
+      si = -1;
+      cf = [];
+    }
+    if (!mt) {
+      // A page reload can leave the same slot mounted on the console.
+      const state = await (await fetch('/api/status', {cache: 'no-store'})).json();
+      if (state.mounted && save.path && state.save_path === save.path) {
+        const listing = await (await fetch('/api/files', {cache: 'no-store'})).json();
+        if (!Array.isArray(listing.files)) throw new Error(listing.error || t('plugins.unsupported', 'This editor cannot read this file.'));
+        mt = true;
+        mtid = save.title_id;
+        stitle = save.title_name || '';
+        mpt = state.mount_point || '';
+        aid = '';
+        cf = listing.files;
+      } else {
+        const query = pluginQuery(save, file);
+        query.set('idx', index);
+        await mountBrw(index, query);
+      }
+      si = index;
+      renderL();
+    }
+    const inner = cf.find(f => !f.dir && (plugin ? f.name === file : f.name.toLowerCase() === file.toLowerCase()));
+    if (mtid !== save.title_id || !inner)
+      throw new Error(t('plugins.unsupported', 'This editor cannot read this file.'));
+    file = inner.name;
+    const response = await fetch('/api/plugins/read?' + pluginQuery(save, file), {
+      method: 'POST', headers: garlicHeaders, cache: 'no-store'
+    });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('application/octet-stream'))
+      throw new Error(t('plugins.unsupported', 'This editor cannot read this file.'));
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (plugin?.version === 2) {
+      await runExecutablePlugin(plugin, {bytes, name: file, target: save, back});
+      return;
+    }
+    let editor;
+    try { editor = GarlicPlugins.open(bytes, plugin, file, save.title_id); }
+    catch (_) { throw new Error(t('plugins.unsupported', 'This editor cannot read this file.')); }
+    $('pluginSaves').replaceChildren();
+    $('pluginRemove')?.remove();
+    $('pluginBrowse').hidden = true;
+    const backButton = document.createElement('button');
+    backButton.type = 'button';
+    backButton.id = 'pluginBack';
+    backButton.className = 'plugin-secondary';
+    backButton.textContent = '← ' + t('plugins.change_save', 'Change save');
+    backButton.onclick = back;
+    $('pluginBrowse').after(backButton);
+    const slotName = pluginSlotLabel(plugin, save, file);
+    status.innerHTML = '<strong>' + esc(slotName) + '</strong><small>' + esc(save.title_id + ' · ' + file) + '</small>';
+    $('pluginView').closest('.plugin-workspace').scrollTop = 0;
+    if (editor.noWallet) {
+      const notice = document.createElement('p');
+      notice.className = 'plugin-subtitle';
+      notice.textContent = t('plugins.empty_wallets', 'Both wallets are empty. This save has no pocket cash rows.');
+      status.append(notice);
+      if (!editor.fields.length) return;
+    }
+    renderPluginEditor($('pluginFields'), editor, bytes, file, save, back);
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    controls.forEach(button => button.disabled = false);
+    pluginWriting = false;
+  }
+}
+
+async function runExecutablePlugin(plugin, {bytes, name, target, back}) {
+  const status = $('pluginStatus');
+  let applied = false;
+  let message = '';
+  status.textContent = t('plugins.running', 'Running JavaScript plugin...');
+  try {
+    const execution = await GarlicPlugins.execute(plugin, bytes, {
+      download: async (filename, data) => dl(new Blob([data]), filename),
+      confirm: async text => showConfirmModal(esc(text)),
+      log: async text => log(text),
+      apply: async output => {
+        if (!await showConfirmModal(esc(t('plugins.confirm', 'Download a backup and replace {name}?', {name}))))
+          throw new Error(t('transfer.cancelled_by_user', 'Cancelled by user'));
+        dl(new Blob([bytes]), name + '.bak');
+        const query = pluginQuery(target, name);
+        query.set('size', bytes.length);
+        bsy = true;
+        try {
+          const response = await fetch('/api/plugins/apply?' + query, {
+            method: 'POST', headers: garlicHeaders, body: new Blob([bytes, output])
+          });
+          const result = await response.json();
+          if (!response.ok || !result.ok) throw new Error(result.error || 'Save failed');
+          applied = true;
+        } finally {
+          bsy = false;
+        }
+      },
+    });
+    applied = execution.applied;
+    message = applied ? t('editor.saved', 'Saved {name} ({size})', {name, size: fmtB(bytes.length)})
+      : t('plugins.finished', 'Plugin finished; no changes applied.');
+  } catch (error) {
+    message = error.message;
+  } finally {
+    if (mt) {
+      try {
+        await unmountUploadedSave();
+      } catch (error) {
+        status.textContent = error.message;
+        return;
+      }
+    }
+    mt = false;
+    si = -1;
+    cf = [];
+    if (applied) await load();
+    back();
+    if (status.isConnected) status.textContent = message;
+  }
+}
+
+function renderPluginEditor(host, editor, bytes, name, target, back) {
+  const valuesPanel = document.createElement('div');
+  valuesPanel.className = 'plugin-values';
+  const currentLabel = t('plugins.current', 'Current');
+  valuesPanel.innerHTML = '<div class="plugin-field-head"><span></span><span>' + esc(currentLabel)
+    + '</span><span>' + esc(t('plugins.new_value', 'New amount')) + '</span></div>';
+  const inputs = editor.fields.map(field => {
+    const label = document.createElement('label');
+    label.className = 'plugin-field';
+    const title = document.createElement('strong');
+    title.textContent = field.kind === 'stash' ? t('plugins.stash', 'Safehouse stash') : field.label;
+    const current = document.createElement('span');
+    current.className = 'plugin-current';
+    current.dataset.label = currentLabel;
+    current.textContent = field.value.toLocaleString(lang);
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = field.min;
+    input.max = field.max;
+    input.step = '1';
+    input.value = field.value;
+    input.required = true;
+    input.setAttribute('aria-label', title.textContent);
+    label.append(title, current, input);
+    valuesPanel.append(label);
+    return input;
+  });
+  const actions = document.createElement('div');
+  actions.className = 'plugin-actions';
+  const download = document.createElement('button');
+  download.className = 'plugin-secondary';
+  download.textContent = t('common.download', 'Download');
+  const apply = document.createElement('button');
+  apply.className = 'btn grn';
+  apply.textContent = t('plugins.apply', 'Apply to mounted save');
+  const summary = document.createElement('p');
+  summary.className = 'plugin-summary';
+  summary.setAttribute('aria-live', 'polite');
+  actions.append(download);
+  actions.append(apply);
+  host.append(valuesPanel, summary, actions);
+  let output;
+  function preview() {
+    output = null;
+    download.disabled = apply.disabled = true;
+    summary.textContent = '';
+    const values = inputs.map(input => input.valueAsNumber);
+    inputs.forEach((input, i) => input.toggleAttribute('data-changed', input.validity.valid && values[i] !== editor.fields[i].value));
+    const invalid = inputs.find(input => !input.validity.valid);
+    if (invalid) {
+      summary.textContent = invalid.validationMessage;
+      return;
+    }
+    if (values.every((value, i) => value === editor.fields[i].value)) return;
+    try {
+      output = editor.edit(values);
+      download.disabled = apply.disabled = false;
+    } catch (error) {
+      summary.textContent = error.message === 'autosave_too_big'
+        ? t('plugins.autosave_limit', 'This edit exceeds the autosave size limit.')
+        : t('plugins.unsupported', 'This editor cannot read this file.');
+    }
+  }
+  inputs.forEach(input => input.oninput = preview);
+  preview();
+  download.onclick = () => dl(new Blob([output]), name);
+  apply.onclick = async () => {
+    if (!output || bsy || pluginWriting || !mt || S[si] !== target || edHasEdits()) return;
+    const confirmed = output;
+    if (!await showConfirmModal(esc(t('plugins.confirm', 'Download a backup and replace {name}?', {name})))) return;
+    if (output !== confirmed) return;
+    if (!host.isConnected || !apply.isConnected || !output || bsy || !mt || S[si] !== target || edHasEdits()) return;
+    pluginWriting = bsy = true;
+    apply.disabled = true;
+    inputs.forEach(input => input.disabled = true);
+    try {
+      dl(new Blob([bytes]), name + '.bak');
+      const query = pluginQuery(target, name);
+      query.set('size', bytes.length);
+      const r = await fetch('/api/plugins/apply?' + query, {
+        method: 'POST', headers: garlicHeaders, body: new Blob([bytes, output])
+      });
+      const response = await r.json();
+      if (!r.ok || !response.ok) throw new Error(response.error || 'Save failed');
+      edOpen = false;
+      edCache = {};
+      await unmountUploadedSave();
+      mt = false;
+      si = -1;
+      cf = [];
+      await load();
+      back();
+      $('pluginStatus').textContent = t('editor.saved', 'Saved {name} ({size})', {name, size: fmtB(output.length)});
+    } catch (error) {
+      summary.textContent = error.message;
+      inputs.forEach(input => input.disabled = false);
+    } finally {
+      pluginWriting = bsy = false;
+    }
+  };
 }
 
 function settingsInput(id, label, value, type, extra) {
@@ -3330,8 +3801,12 @@ async function preparePfsFiles(files, titleId, isPS4, sfoGeometry, local = false
     metadata: info === null ? null : JSON.stringify(info), encryptedName};
 }
 
-async function createPfsForFiles(totalSize, isPS4, metadata) {
-  const url = '/api/create_pfs?size=' + totalSize + (isPS4 ? '&ps4=1' : '');
+function pfsAllocatedSize(files) {
+  return files.reduce((total, file) => total + Math.ceil(file.size / 65536) * 65536, 0);
+}
+
+async function createPfsForFiles(totalSize, isPS4, metadata, allocatedSize = totalSize) {
+  const url = '/api/create_pfs?size=' + totalSize + '&allocated=' + allocatedSize + (isPS4 ? '&ps4=1' : '');
   const r = await transferFetch(url, metadata === null ? undefined : {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: metadata
   });
@@ -3379,7 +3854,7 @@ async function encDropOne(files, folderName, aidv, collect) {
   /* Step 1: create fresh PFS image and mount it */
   log(t('status.creating_pfs_sized', 'Creating {platform} PFS image ({size} of files)...', {platform: isPS4 ? 'PS4' : 'PS5', size: fmtB(totalSize)}));
   $('ct').innerHTML = '<div class="drop"><div class="dlbl">' + t('status.creating_pfs', 'Creating PFS image...') + '</div></div>';
-  await createPfsForFiles(totalSize, isPS4, prepared.metadata);
+  await createPfsForFiles(totalSize, isPS4, prepared.metadata, pfsAllocatedSize(files));
   log(t('status.pfs_mounted', 'PFS image created and mounted'), 'ok');
 
   /* Step 2: upload each file */
@@ -4016,7 +4491,7 @@ async function importDropOne(files, folderName, isPS4 = false, expected = null, 
   /* Step 1: create PFS image */
   log(t('import.creating_pfs', 'Creating PFS image for import ({size} of files)...', {size: fmtB(totalSize)}));
   renderImportStage(t('status.creating_pfs', 'Creating PFS image...'), t('import.preparing_console', 'Preparing the save for your console.'));
-  await createPfsForFiles(totalSize, isPS4, prepared.metadata);
+  await createPfsForFiles(totalSize, isPS4, prepared.metadata, pfsAllocatedSize(files));
   log(t('status.pfs_mounted', 'PFS image created and mounted'), 'ok');
 
   /* Step 2: upload each file */
@@ -4259,19 +4734,20 @@ async function doImportFinish() {
 }
 
 /* ── Mount & browse save ───────────────────────────── */
-async function mountBrw(i) {
+async function mountBrw(i, pluginQuery = null) {
   if (bsy) return;
   bsy = true;
   const s = S[i];
   try {
     log(t('saves.mounting', 'Mounting {save}...', {save: s.title_id + '/' + s.save_name}));
-    let r = await fetch('/api/mount?idx=' + i);
+    let r = await fetch('/api/mount?' + (pluginQuery || 'idx=' + i), {cache: 'no-store'});
     let d;
     try { d = await r.json(); }
     catch (error) {
       await unmountUploadedSave();
       throw error;
     }
+    if (d.error && pluginQuery) throw new Error(garlicError(d.error));
     if (d.error) { log(t('saves.mount_failed', 'Mount failed: {error}', {error: garlicError(d.error)}), 'err'); bsy = false; renderCt(); return }
     mt = true;
     cf = d.files || [];
@@ -4280,6 +4756,10 @@ async function mountBrw(i) {
     mtid = d.title_id || '';
     mpt = d.mount || '';
     ex = new Set();
+    if (pluginQuery) {
+      bsy = false;
+      return;
+    }
     /* folders start collapsed */
     log(t('saves.mounted', 'Mounted {save}', {save: (mtid ? mtid + ' ' : '') + (stitle ? stitle + ' ' : '') + (aid ? '[' + aid + ']' : '')}), 'ok');
     renderF();
@@ -4299,6 +4779,7 @@ async function mountBrw(i) {
       }
     }
   } catch (e) {
+    if (pluginQuery) { bsy = false; throw e; }
     log(t('status.error', 'Error: {error}', {error: e.message}), 'err');
   }
   bsy = false;
@@ -4615,6 +5096,13 @@ function showSaveMenu(e, idx) {
   if (r.bottom > window.innerHeight) m.style.top = (window.innerHeight - r.height - 4) + 'px';
 }
 
+async function idxByPath(s) {
+  const d = await (await fetch('/api/saves')).json();
+  const i = (d.saves || []).findIndex(x => x.path === s.path);
+  if (i < 0) throw new Error('Save not found: ' + s.path);
+  return i;
+}
+
 async function importSingleUsb(idx) {
   closeCtxMenu();
   if (bsy) return;
@@ -4627,7 +5115,7 @@ async function importSingleUsb(idx) {
   bsy = true;
   try {
     log(t('import.to_system', 'Importing {save} to system...', {save: s.title_id + '/' + s.save_name}));
-    let r = await fetch('/api/import_usb_save?idx=' + idx + '&uid=' + encodeURIComponent(curUid));
+    let r = await fetch('/api/import_usb_save?idx=' + await idxByPath(s) + '&uid=' + encodeURIComponent(curUid));
     let d = await r.json();
     if (d.error) throw new Error(garlicError(d.error));
     log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');
@@ -4658,7 +5146,7 @@ async function importAllUsb(titleId, sourceUid) {
   for (const x of usbSaves) {
     try {
       log(t('import.importing_save', 'Importing {save}...', {save: x.s.save_name}));
-      const r = await fetch('/api/import_usb_save?idx=' + x.i + '&uid=' + encodeURIComponent(curUid));
+      const r = await fetch('/api/import_usb_save?idx=' + await idxByPath(x.s) + '&uid=' + encodeURIComponent(curUid));
       const d = await r.json();
       if (d.error) throw new Error(garlicError(d.error));
       imported++;
@@ -4685,7 +5173,7 @@ async function deleteCurrentSave() {
   try {
     if (mt) { await fetch('/api/unmount'); mt = false; }
     log(t('saves.deleting', 'Deleting {save}...', {save: s.title_id + '/' + s.save_name}));
-    const r = await fetch('/api/delete_save?idx=' + si);
+    const r = await fetch('/api/delete_save?idx=' + await idxByPath(s));
     const d = await r.json();
     if (d.error) throw new Error(garlicError(d.error));
     log(t('file.deleted', 'Deleted {name}', {name: s.save_name}), 'ok');
@@ -4705,7 +5193,7 @@ async function deleteSave(idx) {
   if (!ok) return;
   try {
     log(t('saves.deleting', 'Deleting {save}...', {save: s.title_id + '/' + s.save_name}));
-    const r = await fetch('/api/delete_save?idx=' + idx);
+    const r = await fetch('/api/delete_save?idx=' + await idxByPath(s));
     const d = await r.json();
     if (d.error) { log(t('saves.delete_failed', 'Delete failed: {error}', {error: d.error}), 'err'); return; }
     log(t('file.deleted', 'Deleted {name}', {name: s.save_name}), 'ok');
@@ -5918,7 +6406,7 @@ async function importUsb() {
   bsy = true; renderTB();
   try {
     log(t('import.to_system', 'Importing {save} to system...', {save: s.title_id + '/' + s.save_name}));
-    const r = await fetch('/api/import_usb_save?idx=' + si + '&uid=' + encodeURIComponent(curUid));
+    const r = await fetch('/api/import_usb_save?idx=' + await idxByPath(s) + '&uid=' + encodeURIComponent(curUid));
     const d = await r.json();
     if (d.error) throw new Error(garlicError(d.error));
     log(t('import.imported', 'Imported {save}', {save: d.title_id + '/' + d.dir_name}), 'ok');

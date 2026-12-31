@@ -35,6 +35,30 @@ int garlic_legacy_geometry_matches(const chives_geometry_t *geometry) {
     return garlic_legacy_geometry_matches_ex(geometry, 0);
 }
 
+int garlic_legacy_autosize(chives_geometry_t *geometry, uint64_t allocated_bytes) {
+    if (!garlic_legacy_geometry_matches(geometry) || !allocated_bytes)
+        return -1;
+    uint64_t block_size = geometry->block_size_bytes;
+    uint64_t reserve = 16 * block_size;
+    uint64_t overhead = allocated_bytes / 4;
+    if (allocated_bytes > UINT64_MAX - overhead ||
+        allocated_bytes + overhead > UINT64_MAX - reserve)
+        return -1;
+    uint64_t required = allocated_bytes + overhead + reserve;
+    uint64_t current = geometry->block_count * block_size;
+    if (required <= current)
+        return 0;
+    uint64_t blocks = required / block_size + (required % block_size != 0);
+    if (blocks > UINT64_MAX - 15)
+        return -1;
+    blocks = (blocks + 15) & ~UINT64_C(15);
+    if (blocks <= geometry->block_count || blocks > CHIVES_MAX_IMAGE / block_size)
+        return -1;
+    geometry->block_count = blocks;
+    geometry->original_image_size_bytes = blocks * block_size;
+    return 1;
+}
+
 static int garlic_legacy_sfo_matches_impl(const chives_geometry_t *geometry, const uint8_t *sfo, size_t size,
                                           int allow_native_size_mismatch) {
     if (!garlic_legacy_geometry_matches_ex(geometry, allow_native_size_mismatch) || !sfo || size < CMP_SFO_HEADER_BYTES ||
@@ -147,6 +171,12 @@ int garlic_legacy_sfo_normalize(const chives_geometry_t *geometry, uint8_t *sfo,
         } else if (key_length == 15 && !memcmp(key, "SAVEDATA_BLOCKS", 15)) {
             if (!garlic_metadata_blocks(value, format, length, &(uint64_t){0}))
                 return 0;
+            uint64_t blocks = geometry->block_count - geometry->fs_ext;
+            if (length == 8) memcpy(sfo + data_offset + value_relative, &blocks, 8);
+            else {
+                uint32_t narrowed = (uint32_t)blocks;
+                memcpy(sfo + data_offset + value_relative, &narrowed, 4);
+            }
             seen |= 2;
         } else if (key_length == 13 && !memcmp(key, "SYSTEM_BLOCKS", 13)) {
             if (!garlic_metadata_blocks(value, format, length, &(uint64_t){0}))
