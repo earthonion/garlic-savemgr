@@ -9879,6 +9879,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
              int ret = mount_save(idx);
              if (ret < 0) continue;
+             g_mount_discard_changes = 1; /* only reading: never rewrite the console save */
 
              char metadata[3072];
              int metadata_len=chives_export_json(g_local_copy[0] ? g_local_copy : g_mounted_path,
@@ -10462,6 +10463,12 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  cpret = -1;
              if (cpret == 0) cpret = chives_write_export(g_local_copy[0] ? g_local_copy : g_mounted_path,
                                                         g_mount_point,save_dir);
+             /* PS5: replace the zeroed in-PFS placeholder, as /api/dump_usb does. */
+             if (cpret == 0 && ps5param_cached_for_mount(g_mount_point)) {
+                 char usb_sfo[MAX_PATH_LEN];
+                 snprintf(usb_sfo, sizeof(usb_sfo), "%s/sce_sys/param.sfo", save_dir);
+                 cpret = install_sfo_file(usb_sfo, ps5param_cache_data(), ps5param_cache_size());
+             }
              unmount_save();
 
              if (cpret == 0) copied++;
