@@ -859,6 +859,47 @@ test('title backup, export, dump and delete actions use the selected console use
   }
 });
 
+test('TV USB import opens a dedicated window with every USB title and save', async ({page}) => {
+  const usbSaves = [
+    {title_id: 'PPSA00001', title_name: 'First Game', save_name: 'sdimg_A', uid: '18c60ea3', type: 'ps5', usb: true, path: '/mnt/usb0/first/A'},
+    {title_id: 'PPSA00001', title_name: 'First Game', save_name: 'sdimg_B', uid: '18c60ea3', type: 'ps5', usb: true, path: '/mnt/usb0/first/B'},
+    {title_id: 'PPSA00002', title_name: 'Second Game', save_name: 'sdimg_C', uid: 'aabbccdd', type: 'ps4', usb: true, path: '/mnt/usb0/second/C'},
+  ];
+  await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (PlayStation 5) AppleWebKit/605.1.15', configurable: true,
+  }));
+  await openApp(page, {
+    '/api/saves': route => json(route, {saves: usbSaves}),
+  });
+  await page.locator('nav .tab[data-tab="import"]').click();
+  await page.locator('.tv-shortcuts button').filter({hasText: 'Import from USB'}).click();
+  await expect(page.locator('.usb-import-page')).toBeVisible();
+  await expect(page.locator('nav .tab[data-tab="import"]')).toHaveClass(/active/);
+  await expect(page.locator('#usbImportList .usb-import-row')).toHaveCount(3);
+  await expect(page.locator('#usbImportList')).toContainText('First Game');
+  await expect(page.locator('#usbImportList')).toContainText('Second Game');
+  await expect(page.locator('#usbImportList')).toContainText('sdimg_A');
+  await expect(page.locator('#usbImportList')).toContainText('sdimg_B');
+  await expect(page.locator('#usbImportList')).toContainText('sdimg_C');
+});
+
+test('desktop USB import opens the dedicated window instead of Browse', async ({page}) => {
+  const usbSaves = [
+    {title_id: 'PPSA00001', title_name: 'Desktop Game', save_name: 'sdimg_A', uid: '18c60ea3', type: 'ps5', usb: true, path: '/mnt/usb0/first/A'},
+    {title_id: 'PPSA00002', title_name: 'Other Game', save_name: 'sdimg_C', uid: 'aabbccdd', type: 'ps4', usb: true, path: '/mnt/usb0/second/C'},
+  ];
+  await openApp(page, {
+    '/api/saves': route => json(route, {saves: usbSaves}),
+  });
+  await page.locator('nav .tab[data-tab="import"]').click();
+  await page.locator('.import-sources button').filter({hasText: 'Import from USB'}).click();
+  await expect(page.locator('.usb-import-page')).toBeVisible();
+  await expect(page.locator('nav .tab[data-tab="import"]')).toHaveClass(/active/);
+  await expect(page.locator('#usbImportList .usb-import-row')).toHaveCount(2);
+  await expect(page.locator('#usbImportList')).toContainText('Desktop Game');
+  await expect(page.locator('#usbImportList')).toContainText('Other Game');
+});
+
 test('USB saves show source profile labels and import all stays within one profile', async ({ page }) => {
   const imports = [];
   const usbSaves = [

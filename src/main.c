@@ -4828,13 +4828,15 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      int hlen = snprintf(hdr, sizeof(hdr),
          "HTTP/1.1 %s\r\n"
          "Content-Type: %s\r\n"
+         "%s"
          "Content-Length: %d\r\n"
          "Access-Control-Allow-Origin: *\r\n"
          "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
          "Access-Control-Allow-Headers: Content-Type, X-Garlic-Transfer\r\n"
          "Connection: close\r\n"
          "\r\n",
-         status_line, content_type, body_len);
+         status_line, content_type,
+         strcmp(content_type, "text/html") == 0 ? "Cache-Control: no-store\r\n" : "", body_len);
      send(sock, hdr, hlen, 0);
      if (body && body_len > 0) {
          int off = 0;

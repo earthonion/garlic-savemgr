@@ -1015,6 +1015,19 @@
     .export-page { width: 100%; max-width: 1100px; margin: 0 auto; padding: 28px }
     .export-page h2 { font-size: 26px; margin-bottom: 14px }
     .export-page p { margin: 12px 0; line-height: 1.6; color: var(--dm) }
+    .usb-backup-path { font-size: 14px; color: var(--dm); line-height: 1.6; margin: 16px 0 }
+    .usb-backup-path code { display: block; color: var(--tx); margin: 8px 0; overflow-wrap: anywhere }
+    .tv-mode .usb-backup-path { font-size: 18px }
+    .usb-import-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 0; border-bottom: 1px solid var(--bd) }
+    .usb-import-row > div { min-width: 0 }
+    .usb-import-row strong, .usb-import-row span, .usb-import-row small { display: block; overflow-wrap: anywhere }
+    .usb-import-row span { margin-top: 6px }
+    .usb-import-row small { color: var(--dm); margin-top: 6px; font-size: 13px }
+    .usb-import-row button { flex-shrink: 0 }
+    .usb-import-page select, .usb-import-page input { background: var(--s2); color: var(--tx); border: 1px solid #343c58; padding: 10px; border-radius: 6px; min-width: 0 }
+    .usb-import-page input { flex: 1 }
+    .tv-mode .usb-import-row small { font-size: 16px }
+    @media (max-width: 768px) { .usb-import-row { flex-wrap: wrap } }
     .export-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 }
     .export-titles { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); gap: 10px }
     .export-title { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid #343c58; border-radius: 8px; cursor: pointer }
@@ -1641,7 +1654,7 @@ function toggleUserDD() {
 }
 
 function selectUser(uid) {
-  if (pluginWriting || activeSaveTransfer || bulkRunning) return;
+  if (pluginWriting || activeSaveTransfer || bulkRunning || usbImportBusy) return;
   if (onlineImporting) return;
   curUid = uid;
   $('saveSearch').value = '';
@@ -1663,15 +1676,17 @@ function switchTab(t) {
   if (onlineImporting || activeSaveTransfer || pluginWriting) return;
   if (encryptResignDialog) closeEncryptResignDialog();
   tab = t;
+  if (t !== 'import') usbImportView = false;
   document.querySelectorAll('nav .tab, .mob-menu .tab').forEach(b => {
     b.className = 'tab' + (b.dataset.tab === t ? ' active' : '');
   });
   $('mn').className = t === 'browse' ? 'main' : 'main full';
   /* Close mobile menu */
   $('mobmenu').classList.remove('open');
-  if (t === 'browse') load();
+  const refresh = t === 'browse' ? load() : null;
   renderTB();
   renderCt();
+  return refresh;
 }
 
 /* ── Load saves list ───────────────────────────────── */
@@ -1953,15 +1968,96 @@ function tvSaveSources() {
     + '<button onclick="switchTab(\'import\');garlicBrowse()">' + esc(t('import.restore_garlic', 'Restore from GarlicSaves')) + '</button></div>';
 }
 
-function tvBrowseUsb() {
-  switchTab('browse');
-  usbDrawerOpen = true;
-  $('saveSearch').value = '';
-  renderL();
-  const node = document.querySelector('.usb-tree .save-node');
-  if (node) { node.focus(); node.scrollIntoView({block:'nearest'}); }
-  else $('ct').innerHTML = '<section class="browse-start"><h2>' + esc(t('tv.usb_import', 'Import from USB'))
-    + '</h2><p>' + esc(t('tv.usb_missing', 'No USB saves are listed. Connect your USB drive and refresh the save list.')) + '</p></section>';
+let usbImportView = false;
+let usbImportBusy = false;
+async function tvBrowseUsb() {
+  if (onlineImporting || activeSaveTransfer || pluginWriting || bsy || bulkRunning) return;
+  usbImportView = true;
+  switchTab('import');
+}
+
+async function renderUsbImport() {
+  const root = $('ct'), owner = curUid;
+  root.className = 'ct';
+  root.innerHTML = '<section class="export-page usb-import-page"><h2>' + esc(t('tv.usb_import', 'Import from USB')) + '</h2>'
+    + '<p>' + esc(t('import.destination', 'Destination')) + ' <strong>' + esc(profileLabel(owner)) + '</strong></p>'
+    + '<div class="export-actions"><button class="btn" id="usbRefresh">' + esc(t('common.refresh', 'Refresh')) + '</button>'
+    + '<label>' + esc(t('db.platform', 'Platform')) + ' <select id="usbPlatform"><option value="">' + esc(t('common.all', 'All'))
+    + '</option><option value="ps5">PS5</option><option value="ps4">PS4</option></select></label>'
+    + '<input type="search" id="usbSearch" aria-label="' + esc(t('db.search_label', 'Search saves')) + '" placeholder="' + esc(t('tv.usb_search', 'Search game, title ID or save slot')) + '"></div>'
+    + '<p id="usbImportStatus" role="status" aria-live="polite"></p><div id="usbImportList"></div>' + usbBackupPath() + '</section>';
+  const view = root.firstElementChild, status = $('usbImportStatus'), list = $('usbImportList');
+  const refresh = $('usbRefresh'), search = $('usbSearch'), filter = $('usbPlatform');
+  const current = () => view.isConnected && tab === 'import' && usbImportView && owner === curUid;
+  let entries = [], loading = false, importing = false;
+  function draw() {
+    if (!current()) return;
+    list.replaceChildren();
+    const query = search.value.trim().toLowerCase();
+    const matches = entries.filter(s => (!filter.value || s.type === filter.value) &&
+      [s.title_name, s.title_id, s.save_name, s.uid, s.path].join(' ').toLowerCase().includes(query));
+    status.textContent = matches.length ? t('import.usb_count', '{count} USB saves found', {count: matches.length})
+      : t('import.usb_empty', 'No USB saves match. Check the drive, backup folder, platform and search filters, then refresh.');
+    for (const save of matches) {
+      const row = document.createElement('article'); row.className = 'usb-import-row';
+      const details = document.createElement('div');
+      const title = document.createElement('strong'); title.textContent = save.title_name || save.title_id;
+      const slot = document.createElement('span'); slot.textContent = save.save_name;
+      const meta = document.createElement('small');
+      meta.textContent = (save.type || '').toUpperCase() + ' · ' + save.title_id + ' · ' + (save.uid || t('import.usb_legacy', 'Legacy backup'));
+      const path = document.createElement('small'); path.textContent = save.path;
+      details.append(title, slot, meta, path);
+      const button = document.createElement('button'); button.className = 'btn';
+      button.textContent = t('toolbar.import_system', 'Import to System');
+      button.disabled = importing || bsy || bulkRunning;
+      button.onclick = async () => {
+        if (!current() || importing || bsy || bulkRunning) return;
+        const index = S.findIndex(s => s.usb && s.path === save.path);
+        if (index < 0) { await scan(); return; }
+        importing = true; usbImportBusy = true;
+        list.querySelectorAll('button').forEach(b => b.disabled = true);
+        refresh.disabled = filter.disabled = search.disabled = true;
+        status.textContent = t('import.usb_working', 'Import in progress. Confirm any overwrite prompt to continue.');
+        try { await importSingleUsb(index); }
+        finally {
+          importing = false; usbImportBusy = false;
+          if (current()) {
+            refresh.disabled = filter.disabled = search.disabled = false;
+            draw();
+            status.textContent = t('import.usb_finished', 'Import attempt finished. Check the terminal for the result or any errors.');
+          }
+        }
+      };
+      row.append(details, button); list.append(row);
+    }
+  }
+  async function scan() {
+    if (loading || importing || bsy || bulkRunning) return;
+    loading = true; refresh.disabled = true; list.replaceChildren();
+    status.textContent = t('import.usb_scanning', 'Scanning connected USB drives…');
+    try {
+      const response = await fetch('/api/saves', {cache: 'no-store'});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      if (data.error) throw new Error(data.error);
+      if (!Array.isArray(data.saves)) throw new Error(t('import.usb_invalid', 'Invalid save list response'));
+      if (!current()) return;
+      S = data.saves;
+      entries = S.filter(s => s.usb).sort((a,b) => (a.title_name || a.title_id || '').localeCompare(b.title_name || b.title_id || '') || (a.save_name || '').localeCompare(b.save_name || ''));
+      draw();
+    } catch (error) {
+      if (current()) { entries = []; status.textContent = t('status.failed', 'Failed: {error}', {error:error.message}); }
+    } finally { loading = false; if (current()) refresh.disabled = false; }
+  }
+  refresh.onclick = scan;
+  search.oninput = filter.onchange = () => { if (!loading && !importing) draw(); };
+  await scan();
+}
+
+function usbBackupPath() {
+  return '<p class="usb-backup-path">' + esc(t('export.usb_layout', 'USB backup folder (relative to the USB drive):'))
+    + '<code>PS5/SAVEDATA/GARLIC/&lt;user-ID&gt;/&lt;title-ID&gt;/&lt;save-file&gt;</code>'
+    + esc(t('import.usb_layout_help', 'Keep the exported folders and files together. Choose a USB save, then use Import to System.')) + '</p>';
 }
 
 function renderCt() {
@@ -2022,11 +2118,12 @@ function renderCt() {
     setupSaveDZ(resignDrop);
 
   } else if (tab === 'import') {
+    if (usbImportView) { renderUsbImport(); return; }
     c.className = 'ct ctr';
     if (document.documentElement.classList.contains('tv-mode')) {
       c.innerHTML = '<section class="browse-start"><h2>' + esc(t('nav.import', 'Import')) + '</h2>'
         + '<p>' + esc(t('import.destination', 'Destination')) + ' ' + esc(profileLabel(curUid)) + '</p>'
-        + tvSaveSources() + '<div id="garlicRestore" aria-live="polite"></div></section>';
+        + tvSaveSources() + usbBackupPath() + '<div id="garlicRestore" aria-live="polite"></div></section>';
       return;
     }
     c.innerHTML = '<section class="import-hub">'
@@ -2042,11 +2139,12 @@ function renderCt() {
       + '<p>' + t('import.zip_hint', 'ZIP: one or more decrypted save folders or encrypted PS5 save images') + '</p>'
       + '<p>' + t('import.encrypted_hint', 'Encrypted: PS4 drop image + .bin key together') + '</p></details></div>'
       + '<div class="import-sources">'
+      + '<button class="btn" onclick="tvBrowseUsb()">' + esc(t('tv.usb_import', 'Import from USB')) + '</button>'
       + '<button class="btn" onclick="garlicBrowse()" aria-controls="garlicRestore">'
       + t('import.restore_garlic', 'Restore from GarlicSaves') + '</button>'
       + '<button class="btn" onclick="onlineSource=\'savedb\';switchTab(\'online\')">'
       + t('import.browse_savedb', 'Browse Save DB') + '</button></div>'
-      + '<div id="garlicRestore" aria-live="polite"></div></section>';
+      + usbBackupPath() + '<div id="garlicRestore" aria-live="polite"></div></section>';
     setupSaveDZ(importEncrypted);
 
   } else if (tab === 'export') {
@@ -2077,7 +2175,7 @@ function renderExport() {
   const busy = bsy || bulkRunning;
   root.innerHTML = '<section class="export-page"><h2>' + esc(t('export.page_title', 'Export to USB')) + '</h2>'
     + '<p>' + esc(t('export.page_help', 'Back up all titles or choose individual titles. Every save slot for each chosen title is copied in its original encrypted format. Console saves are kept.')) + '</p>'
-    + '<p>' + esc(profileLabel(curUid)) + '</p>'
+    + '<p>' + esc(profileLabel(curUid)) + '</p>' + usbBackupPath()
     + '<div class="export-actions"><button class="ptab' + (platform === 'ps5' ? ' active' : '') + '" onclick="setPlatform(\'ps5\')" ' + (busy ? 'disabled' : '') + '>PS5</button>'
     + '<button class="ptab' + (platform === 'ps4' ? ' active' : '') + '" onclick="setPlatform(\'ps4\')" ' + (busy ? 'disabled' : '') + '>PS4</button>'
     + '<button class="btn" id="exportAll" ' + (busy || !titles.length ? 'disabled' : '') + '>' + esc(t('export.all', 'Export all titles')) + '</button>'
