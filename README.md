@@ -2,6 +2,8 @@
 
 PS5 save decrypt/encrypt/browse with embedded web UI.
 
+See [API.md](API.md) for the local REST API and [PLUGINS.md](PLUGINS.md) for the JavaScript plugin API.
+
 ## Usage
 
 1. Send `garlic-savemgr.elf` to elfldr
