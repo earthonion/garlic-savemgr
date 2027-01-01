@@ -233,4 +233,16 @@ window.GARLIC_I18N['zh-TW'] = {
     'toolbar.download_zip': '下載解密 ZIP',
     'toolbar.dump_usb': '複製至 USB',
     'transfer.download_failed': '下載失敗',
+    'cloud.sftp_failed': 'SFTP 測試失敗（{stage}）：{error}',
+    'cloud.sftp_fields_required': '需要填寫 SFTP 主機、使用者與密碼',
+    'cloud.sftp_hostkey_reset': '已重設 SFTP 主機金鑰',
+    'cloud.sftp_hostkey_reset_failed': '重設 SFTP 主機金鑰失敗: {error}',
+    'cloud.sftp_login_ok': 'SFTP 登入和主機金鑰檢查 OK',
+    'cloud.sftp_ok': 'SFTP 測試成功',
+    'cloud.sftp_port_invalid': '無效的 SFTP 連接埠',
+    'cloud.sftp_stage_connect': '連線',
+    'cloud.sftp_target_disabled': '未啟用 SFTP 備份目標',
+    'cloud.target_sftp': 'SFTP 備份',
+    'settings.reset_sftp_hostkey': '重設主機金鑰',
+    'settings.test_sftp': '測試 SFTP'
 };

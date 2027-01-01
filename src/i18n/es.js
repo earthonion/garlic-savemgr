@@ -233,4 +233,16 @@ window.GARLIC_I18N['es'] = {
     'toolbar.download_zip': 'Descargar ZIP descifrado',
     'toolbar.dump_usb': 'Copiar a USB',
     'transfer.download_failed': 'Error de descarga',
+    'cloud.sftp_failed': 'Prueba SFTP falló ({stage}): {error}',
+    'cloud.sftp_fields_required': 'Se requieren host, usuario y contraseña de SFTP',
+    'cloud.sftp_hostkey_reset': 'Clave del host SFTP restablecida',
+    'cloud.sftp_hostkey_reset_failed': 'Error al restablecer la clave del host SFTP: {error}',
+    'cloud.sftp_login_ok': 'Inicio de sesión SFTP y comprobación de clave de host OK',
+    'cloud.sftp_ok': 'Prueba SFTP OK',
+    'cloud.sftp_port_invalid': 'Puerto SFTP no válido',
+    'cloud.sftp_stage_connect': 'conexión',
+    'cloud.sftp_target_disabled': 'El destino de respaldo SFTP no está habilitado',
+    'cloud.target_sftp': 'Copia SFTP',
+    'settings.reset_sftp_hostkey': 'Restablecer clave del host',
+    'settings.test_sftp': 'Probar SFTP'
 };

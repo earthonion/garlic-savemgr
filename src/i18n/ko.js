@@ -233,4 +233,16 @@ window.GARLIC_I18N['ko'] = {
     'toolbar.download_zip': '복호화된 ZIP 다운로드',
     'toolbar.dump_usb': 'USB로 복사',
     'transfer.download_failed': '다운로드 실패',
+    'cloud.sftp_failed': 'SFTP 테스트 실패 ({stage}): {error}',
+    'cloud.sftp_fields_required': 'SFTP 호스트/사용자/비밀번호가 필요합니다',
+    'cloud.sftp_hostkey_reset': 'SFTP 호스트 키가 재설정되었습니다',
+    'cloud.sftp_hostkey_reset_failed': 'SFTP 호스트 키 재설정 실패: {error}',
+    'cloud.sftp_login_ok': 'SFTP 로그인 및 호스트 키 확인 OK',
+    'cloud.sftp_ok': 'SFTP 테스트 OK',
+    'cloud.sftp_port_invalid': '잘못된 SFTP 포트',
+    'cloud.sftp_stage_connect': '연결',
+    'cloud.sftp_target_disabled': 'SFTP 백업 대상이 활성화되지 않았습니다',
+    'cloud.target_sftp': 'SFTP 백업',
+    'settings.reset_sftp_hostkey': '호스트 키 재설정',
+    'settings.test_sftp': 'SFTP 테스트'
 };

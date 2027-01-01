@@ -233,4 +233,16 @@ window.GARLIC_I18N['ru'] = {
     'toolbar.download_zip': 'Скачать расшифрованный ZIP',
     'toolbar.dump_usb': 'Скопировать на USB',
     'transfer.download_failed': 'Не удалось скачать файл',
+    'cloud.sftp_failed': 'Проверка SFTP не удалась ({stage}): {error}',
+    'cloud.sftp_fields_required': 'Требуются хост, пользователь и пароль SFTP',
+    'cloud.sftp_hostkey_reset': 'Ключ хоста SFTP сброшен',
+    'cloud.sftp_hostkey_reset_failed': 'Не удалось сбросить ключ хоста SFTP: {error}',
+    'cloud.sftp_login_ok': 'Вход по SFTP и проверка ключа хоста OK',
+    'cloud.sftp_ok': 'Проверка SFTP OK',
+    'cloud.sftp_port_invalid': 'Недопустимый порт SFTP',
+    'cloud.sftp_stage_connect': 'подключение',
+    'cloud.sftp_target_disabled': 'Цель резервного копирования SFTP не включена',
+    'cloud.target_sftp': 'Резервная копия SFTP',
+    'settings.reset_sftp_hostkey': 'Сбросить ключ хоста',
+    'settings.test_sftp': 'Проверить SFTP'
 };

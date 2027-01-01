@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Real loopback interop test for src/CMP/sftp.c.
+
+Tests against real OpenSSH sshd (when available):
+  1. ecdsa-sha2-nistp256 + hmac-sha2-256-etm@openssh.com + aes256-ctr
+  2. rsa-sha2-256 + hmac-sha2-256 (non-EtM) + aes128-ctr
+  3. rsa-sha2-512 + hmac-sha2-256-etm@openssh.com + aes192-ctr
+  4. Exact ssh-keygen -lf fingerprint match and mismatch rejection
+
+When run as non-root, OpenSSH sshd cannot read /etc/shadow, so auth stops
+at USERAUTH_FAILURE ("SFTP authentication failed (allowed: ...)") after
+completing the entire encrypted transport, KEX, host-key verification, and
+password USERAUTH_REQUEST.
+"""
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+HARNESS_C = r"""
+#include "sftp.h"
+#include "gdrive_direct.h"
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int gdrive_host_tcp_connect(const char *host, int port, char *err, size_t err_sz) {
+    struct addrinfo hints = {0}, *res = NULL;
+    char pbuf[16];
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    snprintf(pbuf, sizeof(pbuf), "%d", port);
+    if (getaddrinfo(host, pbuf, &hints, &res) != 0) {
+        snprintf(err, err_sz, "resolve failed");
+        return -1;
+    }
+    int fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+    if (fd < 0 || connect(fd, res->ai_addr, res->ai_addrlen) < 0) {
+        if (fd >= 0) close(fd);
+        freeaddrinfo(res);
+        snprintf(err, err_sz, "connect failed");
+        return -1;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 5) {
+        fprintf(stderr, "usage: %s host port user expect_fp\n", argv[0]);
+        return 2;
+    }
+    sftp_config_t cfg = {0};
+    snprintf(cfg.host, sizeof(cfg.host), "%s", argv[1]);
+    cfg.port = atoi(argv[2]);
+    snprintf(cfg.user, sizeof(cfg.user), "%s", argv[3]);
+    snprintf(cfg.pass, sizeof(cfg.pass), "wrong-test-password");
+    char err[512] = {0};
+    sftp_session_t *s = sftp_open(&cfg, argv[4], err, sizeof(err));
+    if (s) {
+        char fp[128] = {0};
+        sftp_fingerprint(s, fp, sizeof(fp));
+        printf("OPEN_OK %s\n", fp);
+        sftp_close(s);
+        return 0;
+    }
+    printf("OPEN_ERR %s\n", err);
+    return 1;
+}
+"""
+
+
+def free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_port(port, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
+def key_fingerprint(pub_path):
+    out = subprocess.check_output(["ssh-keygen", "-lf", pub_path, "-E", "sha256"]).decode()
+    for tok in out.split():
+        if tok.startswith("SHA256:"):
+            return tok
+    raise RuntimeError(f"no SHA256 fingerprint in: {out!r}")
+
+
+def run_case(harness, tmpdir, name, key_type, key_bits, hk_alg, cipher, mac, expect_fp=None):
+    port = free_port()
+    key_path = os.path.join(tmpdir, f"hk_{name}")
+    cfg_path = os.path.join(tmpdir, f"sshd_{name}.conf")
+    cmd = ["ssh-keygen", "-q", "-t", key_type, "-N", "", "-f", key_path]
+    if key_bits:
+        cmd += ["-b", str(key_bits)]
+    subprocess.check_call(cmd)
+    actual_fp = key_fingerprint(key_path + ".pub")
+
+    cfg = "\n".join([
+        f"Port {port}",
+        "ListenAddress 127.0.0.1",
+        f"HostKey {key_path}",
+        f"HostKeyAlgorithms {hk_alg}",
+        "KexAlgorithms curve25519-sha256",
+        f"Ciphers {cipher}",
+        f"MACs {mac}",
+        "PasswordAuthentication yes",
+        "KbdInteractiveAuthentication no",
+        "PubkeyAuthentication no",
+        "UsePAM no",
+        "PidFile none",
+        "StrictModes no",
+        "LogLevel ERROR",
+        f"AuthorizedKeysFile {tmpdir}/no_auth_keys",
+        "",
+    ])
+    with open(cfg_path, "w") as f:
+        f.write(cfg)
+
+    sshd = subprocess.Popen(
+        [shutil.which("sshd"), "-D", "-e", "-f", cfg_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        if not wait_port(port):
+            _, err = sshd.communicate(timeout=2)
+            raise RuntimeError(f"sshd ({name}) did not start: {err.decode(errors='replace')}")
+        fp_arg = expect_fp if expect_fp is not None else actual_fp
+        res = subprocess.run(
+            [harness, "127.0.0.1", str(port), os.environ.get("USER", "nobody"), fp_arg],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        out = res.stdout.strip()
+        if expect_fp is not None and expect_fp != actual_fp:
+            assert "Host-key fingerprint mismatch" in out, f"{name}: expected mismatch, got {out!r}"
+            assert actual_fp in out, f"{name}: expected actual fp {actual_fp} in {out!r}"
+            print(f"ok  {name}: mismatch properly rejected ({actual_fp})")
+        else:
+            # Reaching USERAUTH_FAILURE proves banner, KEX, host-key verify,
+            # NEWKEYS, encryption, MAC, SERVICE_REQUEST, and USERAUTH_REQUEST all succeeded!
+            assert "SFTP authentication failed (allowed:" in out, f"{name}: unexpected output: {out!r} / {res.stderr!r}"
+            print(f"ok  {name}: sshd interop verified ({hk_alg}, {cipher}, {mac}, {actual_fp})")
+    finally:
+        sshd.terminate()
+        try:
+            sshd.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            sshd.kill()
+
+
+def main():
+    if not shutil.which("sshd") or not shutil.which("ssh-keygen"):
+        print("skip: sshd or ssh-keygen not available")
+        return 0
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cpath = os.path.join(tmpdir, "harness.c")
+        harness = os.path.join(tmpdir, "harness")
+        with open(cpath, "w") as f:
+            f.write(HARNESS_C)
+        subprocess.check_call([
+            "cc", "-D_DEFAULT_SOURCE", "-std=gnu11",
+            "-fsanitize=address,undefined", "-g",
+            "-I" + os.path.join(root, "src"),
+            "-I" + os.path.join(root, "src", "CMP"),
+            "-I" + os.path.join(root, "third_party", "bearssl", "inc"),
+            cpath,
+            os.path.join(root, "src", "CMP", "sftp.c"),
+            os.path.join(root, "build", "libbearssl.a"),
+            "-o", harness,
+        ])
+        run_case(harness, tmpdir, "ecdsa_etm", "ecdsa", 256,
+                 "ecdsa-sha2-nistp256", "aes256-ctr", "hmac-sha2-256-etm@openssh.com")
+        run_case(harness, tmpdir, "rsa256_std", "rsa", 2048,
+                 "rsa-sha2-256", "aes128-ctr", "hmac-sha2-256")
+        run_case(harness, tmpdir, "rsa512_etm", "rsa", 2048,
+                 "rsa-sha2-512", "aes192-ctr", "hmac-sha2-256-etm@openssh.com")
+        run_case(harness, tmpdir, "bad_fp", "ecdsa", 256,
+                 "ecdsa-sha2-nistp256", "aes256-ctr", "hmac-sha2-256-etm@openssh.com",
+                 expect_fp="SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+    print("sftp_integration (sshd): all checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -233,4 +233,16 @@ window.GARLIC_I18N['tr'] = {
     'toolbar.download_zip': 'Çözülmüş ZIP’i indir',
     'toolbar.dump_usb': 'USB’ye kopyala',
     'transfer.download_failed': 'İndirme başarısız oldu',
+    'cloud.sftp_failed': 'SFTP testi başarısız ({stage}): {error}',
+    'cloud.sftp_fields_required': 'SFTP sunucu/kullanıcı/parola gereklidir',
+    'cloud.sftp_hostkey_reset': 'SFTP ana bilgisayar anahtarı sıfırlandı',
+    'cloud.sftp_hostkey_reset_failed': 'SFTP ana bilgisayar anahtarı sıfırlanamadı: {error}',
+    'cloud.sftp_login_ok': 'SFTP oturum açma ve anahtar denetimi OK',
+    'cloud.sftp_ok': 'SFTP testi OK',
+    'cloud.sftp_port_invalid': 'Geçersiz SFTP bağlantı noktası',
+    'cloud.sftp_stage_connect': 'bağlantı',
+    'cloud.sftp_target_disabled': 'SFTP yedekleme hedefi etkin değil',
+    'cloud.target_sftp': 'SFTP yedekleme',
+    'settings.reset_sftp_hostkey': 'Anahtar sıfırla',
+    'settings.test_sftp': 'SFTP\'yi test et'
 };

@@ -233,4 +233,16 @@ window.GARLIC_I18N['hi'] = {
     'toolbar.download_zip': 'डिक्रिप्ट की ZIP डाउनलोड करें',
     'toolbar.dump_usb': 'USB पर कॉपी करें',
     'transfer.download_failed': 'डाउनलोड विफल हुआ',
+    'cloud.sftp_failed': 'SFTP जाँच विफल ({stage}): {error}',
+    'cloud.sftp_fields_required': 'SFTP होस्ट/उपयोगकर्ता/पासवर्ड आवश्यक हैं',
+    'cloud.sftp_hostkey_reset': 'SFTP होस्ट कुंजी रीसेट की गई',
+    'cloud.sftp_hostkey_reset_failed': 'SFTP होस्ट कुंजी रीसेट विफल: {error}',
+    'cloud.sftp_login_ok': 'SFTP लॉगिन और होस्ट-की जाँच OK',
+    'cloud.sftp_ok': 'SFTP जाँच OK',
+    'cloud.sftp_port_invalid': 'अमान्य SFTP पोर्ट',
+    'cloud.sftp_stage_connect': 'कनेक्ट',
+    'cloud.sftp_target_disabled': 'SFTP बैकअप लक्ष्य सक्षम नहीं है',
+    'cloud.target_sftp': 'SFTP बैकअप',
+    'settings.reset_sftp_hostkey': 'होस्ट कुंजी रीसेट करें',
+    'settings.test_sftp': 'SFTP जाँचें'
 };

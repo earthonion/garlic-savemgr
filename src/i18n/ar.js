@@ -233,4 +233,16 @@ window.GARLIC_I18N['ar'] = {
     'toolbar.download_zip': 'تنزيل ZIP مفكوك التشفير',
     'toolbar.dump_usb': 'نسخ إلى USB',
     'transfer.download_failed': 'فشل التنزيل',
+    'cloud.sftp_failed': 'فشل اختبار SFTP ({stage}): {error}',
+    'cloud.sftp_fields_required': 'المضيف والمستخدم وكلمة المرور لـ SFTP مطلوبة',
+    'cloud.sftp_hostkey_reset': 'تمت إعادة تعيين مفتاح مضيف SFTP',
+    'cloud.sftp_hostkey_reset_failed': 'فشلت إعادة تعيين مفتاح مضيف SFTP: {error}',
+    'cloud.sftp_login_ok': 'تسجيل دخول SFTP وفحص مفتاح المضيف OK',
+    'cloud.sftp_ok': 'نجح اختبار SFTP',
+    'cloud.sftp_port_invalid': 'منفذ SFTP غير صالح',
+    'cloud.sftp_stage_connect': 'اتصال',
+    'cloud.sftp_target_disabled': 'هدف النسخ الاحتياطي SFTP غير مفعّل',
+    'cloud.target_sftp': 'نسخ احتياطي SFTP',
+    'settings.reset_sftp_hostkey': 'إعادة تعيين مفتاح المضيف',
+    'settings.test_sftp': 'اختبار SFTP'
 };

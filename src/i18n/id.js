@@ -233,4 +233,16 @@ window.GARLIC_I18N['id'] = {
     'toolbar.download_zip': 'Unduh ZIP terdekripsi',
     'toolbar.dump_usb': 'Salin ke USB',
     'transfer.download_failed': 'Unduhan gagal',
+    'cloud.sftp_failed': 'Uji SFTP gagal ({stage}): {error}',
+    'cloud.sftp_fields_required': 'Host/pengguna/sandi SFTP wajib diisi',
+    'cloud.sftp_hostkey_reset': 'Kunci host SFTP direset',
+    'cloud.sftp_hostkey_reset_failed': 'Gagal mereset kunci host SFTP: {error}',
+    'cloud.sftp_login_ok': 'Login SFTP dan pemeriksaan kunci host OK',
+    'cloud.sftp_ok': 'Uji SFTP OK',
+    'cloud.sftp_port_invalid': 'Port SFTP tidak valid',
+    'cloud.sftp_stage_connect': 'koneksi',
+    'cloud.sftp_target_disabled': 'Target cadangan SFTP tidak diaktifkan',
+    'cloud.target_sftp': 'Cadangan SFTP',
+    'settings.reset_sftp_hostkey': 'Reset kunci host',
+    'settings.test_sftp': 'Uji SFTP'
 };

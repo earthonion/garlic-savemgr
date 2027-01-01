@@ -688,4 +688,16 @@ window.GARLIC_I18N['zh-CN'] = {
     'import.loading_backups': '正在加载 GarlicSaves 备份…',
     'import.outside': '存档文件夹外存在多余文件。',
     'import.wrong_slot': '挂载的存档与所选游戏或槽位不符。',
+    'cloud.sftp_failed': 'SFTP 测试失败（{stage}）：{error}',
+    'cloud.sftp_fields_required': '需要填写 SFTP 主机、用户名和密码',
+    'cloud.sftp_hostkey_reset': '已重置 SFTP 主机密钥',
+    'cloud.sftp_hostkey_reset_failed': '重置 SFTP 主机密钥失败: {error}',
+    'cloud.sftp_login_ok': 'SFTP 登录和主机密钥检查 OK',
+    'cloud.sftp_ok': 'SFTP 测试成功',
+    'cloud.sftp_port_invalid': '无效的 SFTP 端口',
+    'cloud.sftp_stage_connect': '连接',
+    'cloud.sftp_target_disabled': '未启用 SFTP 备份目标',
+    'cloud.target_sftp': 'SFTP 备份',
+    'settings.reset_sftp_hostkey': '重置主机密钥',
+    'settings.test_sftp': '测试 SFTP'
 };

@@ -233,4 +233,16 @@ window.GARLIC_I18N['ja'] = {
     'toolbar.download_zip': '復号済みZIPをダウンロード',
     'toolbar.dump_usb': 'USBにコピー',
     'transfer.download_failed': 'ダウンロードに失敗しました',
+    'cloud.sftp_failed': 'SFTP テスト失敗 ({stage}): {error}',
+    'cloud.sftp_fields_required': 'SFTPのホスト・ユーザー・パスワードが必要です',
+    'cloud.sftp_hostkey_reset': 'SFTPホスト鍵をリセットしました',
+    'cloud.sftp_hostkey_reset_failed': 'SFTPホスト鍵のリセットに失敗しました: {error}',
+    'cloud.sftp_login_ok': 'SFTP ログインとホストキー確認 OK',
+    'cloud.sftp_ok': 'SFTP テスト OK',
+    'cloud.sftp_port_invalid': '無効なSFTPポート',
+    'cloud.sftp_stage_connect': '接続',
+    'cloud.sftp_target_disabled': 'SFTPバックアップ先が有効になっていません',
+    'cloud.target_sftp': 'SFTPバックアップ',
+    'settings.reset_sftp_hostkey': 'ホスト鍵をリセット',
+    'settings.test_sftp': 'SFTP をテスト'
 };
