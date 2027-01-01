@@ -1,6 +1,6 @@
 # Garlic SaveMgr local REST API
 
-This document describes the HTTP API exposed by Garlic SaveMgr 2.0.22 on the PS5. It is generated from the handlers in `src/main.c` and `src/CMP/lifecycle.c`. Update it when those handlers change.
+This document describes the HTTP API exposed by Garlic SaveMgr 2.0.23 on the PS5. It is generated from the handlers in `src/main.c` and `src/CMP/lifecycle.c`. Update it when those handlers change.
 
 For the JavaScript plugin authoring API, see [PLUGINS.md](PLUGINS.md). For the standalone GTA example, see `examples/gta_money.js`.
 
@@ -253,13 +253,13 @@ Configuration is stored in `/data/garlic/cloud.json`. Do not include credentials
 | Endpoint | Method | Description |
 | --- | --- | --- |
 | `/api/cloud/package_title?id=<title>&uid=<user-id>` | GET | Build an encrypted title ZIP for browser upload. |
-| `/api/cloud/package?idx=N` | GET | Build an encrypted single-save ZIP for browser upload. |
+| `/api/cloud/package?idx=N&path=<save-path>` | GET | Build an encrypted single-save ZIP for browser upload. |
 | `/api/cloud/upload_title?id=<title>&uid=<user-id>&mode=enc` | GET/POST | Start a title backup job to configured destinations. |
-| `/api/cloud/upload?idx=N&mode=enc` | GET/POST | Start a single-save backup job. |
+| `/api/cloud/upload?idx=N&path=<save-path>&mode=enc` | GET/POST | Start a single-save backup job. |
 | `/api/cloud/test_ftp` | GET | Test FTP control login and passive data connection. |
 | `/api/cloud/google/test` | GET | Test OAuth refresh and Drive folder access from the PS5. |
 
-`mode=enc` is required. POST requests from browser tools must use the local interface. Job completion is reported through `/api/cloud/status`, not just the initial `{"ok":true}` response.
+`mode=enc` is required. Single-save requests should include the full `path` returned by `/api/saves`; it is resolved again after the native save-list refresh so an index change cannot select another title. Index-only requests remain supported for legacy clients. POST requests from browser tools must use the local interface. Job completion is reported through `/api/cloud/status`, not just the initial `{"ok":true}` response.
 
 ### Browser Drive queue
 

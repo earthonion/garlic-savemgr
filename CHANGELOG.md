@@ -1,5 +1,19 @@
 # Changelog
 
+## GarlicSaveMgr 2.0.23 — USB Import & Cloud Backup Integrity
+
+### New
+- Dedicated USB import window in desktop and TV modes, listing every title and save slot with search, platform filters, refresh and per-save import actions.
+
+### Fixed
+- Cloud backups resolve the selected save by its full path after the native save-list refresh, preventing a stale numeric index from uploading a different title.
+- Browser Drive packaging uses the same stable save identity.
+- HTML responses use `Cache-Control: no-store` so updated interfaces are not replaced by stale browser-cached pages.
+- Added desktop, TV and cloud title-identity regression coverage.
+
+### Status
+All 55 browser tests passed. A live PS5 test confirmed that a deliberately stale index still packages the save identified by the supplied path, with valid ZIP output.
+
 ## GarlicSaveMgr 2.0.22 — TV Mode, USB Export & Homescreen Shortcut
 
 ### New

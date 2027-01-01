@@ -7072,13 +7072,13 @@ async function cloudBackupSave(idx) {
       bsy = false; renderTB();
     }
     const cfg = await loadCloudConfigForAction();
-    const handled = await googleDriveBackup('/api/cloud/package?idx=' + idx,
+    const handled = await googleDriveBackup('/api/cloud/package?idx=' + idx + '&path=' + encodeURIComponent(s.path),
       s.title_id + '_' + s.uid + '_' + s.save_name + '_enc.zip',
       s.title_id + '/' + s.save_name);
     if (handled && !hasPs5BackupTargets(cfg)) return;
     cloudBusy = true;
     log(t('cloud.start', 'Starting cloud backup for {save}...', {save: s.title_id + '/' + s.save_name}));
-    const r = await fetch('/api/cloud/upload?idx=' + idx + '&mode=enc', {method: 'POST', headers: garlicHeaders});
+    const r = await fetch('/api/cloud/upload?idx=' + idx + '&path=' + encodeURIComponent(s.path) + '&mode=enc', {method: 'POST', headers: garlicHeaders});
     const d = await r.json();
     if (d.error) throw new Error(garlicError(d.error));
     log(t('cloud.background', 'Cloud backup running in background...'));

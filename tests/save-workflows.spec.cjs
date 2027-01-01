@@ -960,6 +960,31 @@ test('USB saves show source profile labels and import all stays within one profi
   ]);
 });
 
+test('cloud backup keeps the selected save identity when list indexes change', async ({page}) => {
+  const selectedPath = '/user/home/18c60ea3/savedata_prospero/PPSA32785/sdimg_SAVEDATA00';
+  const requests = [];
+  await openApp(page, {
+    '/api/settings/cloud': route => json(route, {config: {provider: 'ftp'}}),
+    '/api/cloud/upload': (route, url) => {
+      requests.push({idx: url.searchParams.get('idx'), path: url.searchParams.get('path')});
+      return json(route, {ok: true});
+    },
+  });
+  const packageUrl = await page.evaluate(async selectedPath => {
+    S = [
+      {title_id: 'PPSA32785', save_name: 'sdimg_SAVEDATA00', uid: '18c60ea3', type: 'ps5', usb: false, path: selectedPath},
+      {title_id: 'PPSA24191', save_name: 'sdimg_SAVESERVICE-LINE-0-1Slot', uid: '18c60ea3', type: 'ps5', usb: false, path: '/user/home/18c60ea3/savedata_prospero/PPSA24191/sdimg_SAVESERVICE-LINE-0-1Slot'},
+    ];
+    let packageUrl = '';
+    googleDriveBackup = async url => { packageUrl = url; return false; };
+    await cloudBackupSave(0);
+    return packageUrl;
+  }, selectedPath);
+  const packaged = new URL(packageUrl, 'http://savemgr.local');
+  expect(packaged.searchParams.get('path')).toBe(selectedPath);
+  expect(requests).toEqual([{idx: '0', path: selectedPath}]);
+});
+
 test('GarlicSaves connects with a public code and saves the destination for PS5 backups', async ({ page }) => {
   let linked = false;
   let saved;

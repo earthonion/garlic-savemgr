@@ -3790,15 +3790,25 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
      return 0;
  }
 
- static int cloud_package_single(int idx, char *iobuf, mem_buf_t *out,
+ static int cloud_package_single(int idx, const char *path, char *iobuf, mem_buf_t *out,
                                  char *filename, size_t filename_sz,
                                  char *err, size_t err_sz) {
      scan_saves();
-     if (idx < 0 || idx >= g_save_count || g_saves[idx].is_usb) {
-         snprintf(err, err_sz, "Invalid system save index");
+     save_entry_t *s = NULL;
+     if (path && path[0]) {
+         for (int i = 0; i < g_save_count; i++) {
+             if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                 s = &g_saves[i];
+                 break;
+             }
+         }
+     } else if (idx >= 0 && idx < g_save_count && !g_saves[idx].is_usb) {
+         s = &g_saves[idx];
+     }
+     if (!s) {
+         snprintf(err, err_sz, "Selected system save was not found after refresh");
          return -1;
      }
-     save_entry_t *s = &g_saves[idx];
      zip_file_t files[2];
      char names[2][512];
      char bin_path[MAX_PATH_LEN] = {0};
@@ -5321,18 +5331,31 @@ static void gs_local_response(int sock, const char *status, const char *body);
          http_json(sock, "{\"error\":\"Only encrypted cloud backups are supported in Phase 1\"}");
          return;
      }
+     char path[MAX_PATH_LEN] = {0};
+     url_query_param(url, "path", path, sizeof(path));
 
      save_entry_t save;
      memset(&save, 0, sizeof(save));
+     int found = 0;
      pthread_mutex_lock(&g_mtx);
      scan_saves();
-     if (idx < 0 || idx >= g_save_count || g_saves[idx].is_usb) {
-         pthread_mutex_unlock(&g_mtx);
-         http_json(sock, "{\"error\":\"Invalid system save index\"}");
+     if (path[0]) {
+         for (int i = 0; i < g_save_count; i++) {
+             if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                 save = g_saves[i];
+                 found = 1;
+                 break;
+             }
+         }
+     } else if (idx >= 0 && idx < g_save_count && !g_saves[idx].is_usb) {
+         save = g_saves[idx];
+         found = 1;
+     }
+     pthread_mutex_unlock(&g_mtx);
+     if (!found) {
+         http_json(sock, "{\"error\":\"Selected system save was not found after refresh\"}");
          return;
      }
-     save = g_saves[idx];
-     pthread_mutex_unlock(&g_mtx);
 
      cloud_job_args_t *job = calloc(1, sizeof(*job));
      if (!job) { http_json(sock, "{\"error\":\"Out of memory\"}"); return; }
@@ -7247,10 +7270,12 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          int idx = -1;
          char *p = strstr(url, "idx=");
          if (p) idx = atoi(p + 4);
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
 
          mem_buf_t pkg;
          char filename[256], err[256] = {0};
-         if (cloud_package_single(idx, iobuf, &pkg, filename, sizeof(filename), err, sizeof(err)) < 0) {
+         if (cloud_package_single(idx, path, iobuf, &pkg, filename, sizeof(filename), err, sizeof(err)) < 0) {
              char eesc[512], json[768];
              json_escape(err, eesc, sizeof(eesc));
              snprintf(json, sizeof(json), "{\"error\":\"%s\"}", eesc);
@@ -7310,16 +7335,33 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              return;
          }
 
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
+         save_entry_t save;
+         memset(&save, 0, sizeof(save));
+         int found = 0;
          scan_saves();
-         if (idx < 0 || idx >= g_save_count || g_saves[idx].is_usb) {
-             http_json(sock, "{\"error\":\"Invalid system save index\"}");
+         if (path[0]) {
+             for (int i = 0; i < g_save_count; i++) {
+                 if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                     save = g_saves[i];
+                     found = 1;
+                     break;
+                 }
+             }
+         } else if (idx >= 0 && idx < g_save_count && !g_saves[idx].is_usb) {
+             save = g_saves[idx];
+             found = 1;
+         }
+         if (!found) {
+             http_json(sock, "{\"error\":\"Selected system save was not found after refresh\"}");
              return;
          }
 
          cloud_job_args_t *job = calloc(1, sizeof(*job));
          if (!job) { http_json(sock, "{\"error\":\"Out of memory\"}"); return; }
          job->is_title = 0;
-         job->save = g_saves[idx];
+         job->save = save;
 
          char err[256] = {0};
          if (cloud_start_job(job, err, sizeof(err)) < 0) {
