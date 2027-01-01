@@ -37,6 +37,8 @@
 #define SSH_MSG_USERAUTH_FAILURE         51
 #define SSH_MSG_USERAUTH_SUCCESS         52
 #define SSH_MSG_USERAUTH_BANNER          53
+#define SSH_MSG_USERAUTH_INFO_REQUEST    54
+#define SSH_MSG_USERAUTH_INFO_RESPONSE   61
 #define SSH_MSG_GLOBAL_REQUEST           80
 #define SSH_MSG_REQUEST_FAILURE          82
 #define SSH_MSG_CHANNEL_OPEN             90
@@ -861,7 +863,10 @@ static int ssh_handle_transport_msg(sftp_session_t *s, const unsigned char *p,
         set_err(err, err_sz, "SSH disconnect (%u): %s", code, desc[0] ? desc : "closed");
         return -1;
     }
-    if (msg == SSH_MSG_GLOBAL_REQUEST && s->chan_open) {
+    /* GLOBAL_REQUEST can arrive at any point after KEX (OpenSSH sends
+     * hostkeys-00@openssh.com right after auth, before the channel-open
+     * confirmation), so handle it unconditionally. */
+    if (msg == SSH_MSG_GLOBAL_REQUEST) {
         sftp_r_t r = { p + 1, len - 1, 0 };
         char req_name[64];
         uint8_t want_reply = 0;
@@ -945,27 +950,29 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
         return -1;
     }
 
+    /* RFC 4253 §7.1: scan the client's name-list in order and pick the first
+     * algorithm also offered by the server. */
     char kex[64], hk[64], enc_c2s[64], enc_s2c[64], mac_c2s[64], mac_s2c[64], comp[32];
-    if (!sftp_pick_algo(srv_kex, KEX_ALGS, kex, sizeof(kex))) {
+    if (!sftp_pick_algo(KEX_ALGS, srv_kex, kex, sizeof(kex))) {
         set_err(err, err_sz, "No common SSH KEX algorithm (server: %.160s)", srv_kex);
         return -1;
     }
-    if (!sftp_pick_algo(srv_hk, HOSTKEY_ALGS, hk, sizeof(hk))) {
+    if (!sftp_pick_algo(HOSTKEY_ALGS, srv_hk, hk, sizeof(hk))) {
         set_err(err, err_sz, "No common host-key algorithm (server: %.160s)", srv_hk);
         return -1;
     }
-    if (!sftp_pick_algo(srv_enc_c2s, CIPHER_ALGS, enc_c2s, sizeof(enc_c2s)) ||
-        !sftp_pick_algo(srv_enc_s2c, CIPHER_ALGS, enc_s2c, sizeof(enc_s2c))) {
+    if (!sftp_pick_algo(CIPHER_ALGS, srv_enc_c2s, enc_c2s, sizeof(enc_c2s)) ||
+        !sftp_pick_algo(CIPHER_ALGS, srv_enc_s2c, enc_s2c, sizeof(enc_s2c))) {
         set_err(err, err_sz, "No common SSH cipher (server: %.160s)", srv_enc_c2s);
         return -1;
     }
-    if (!sftp_pick_algo(srv_mac_c2s, MAC_ALGS, mac_c2s, sizeof(mac_c2s)) ||
-        !sftp_pick_algo(srv_mac_s2c, MAC_ALGS, mac_s2c, sizeof(mac_s2c))) {
+    if (!sftp_pick_algo(MAC_ALGS, srv_mac_c2s, mac_c2s, sizeof(mac_c2s)) ||
+        !sftp_pick_algo(MAC_ALGS, srv_mac_s2c, mac_s2c, sizeof(mac_s2c))) {
         set_err(err, err_sz, "No common SSH MAC (server: %.160s)", srv_mac_c2s);
         return -1;
     }
-    if (!sftp_pick_algo(srv_comp_c2s, COMP_ALGS, comp, sizeof(comp)) ||
-        !sftp_pick_algo(srv_comp_s2c, COMP_ALGS, comp, sizeof(comp))) {
+    if (!sftp_pick_algo(COMP_ALGS, srv_comp_c2s, comp, sizeof(comp)) ||
+        !sftp_pick_algo(COMP_ALGS, srv_comp_s2c, comp, sizeof(comp))) {
         set_err(err, err_sz, "Server requires SSH compression");
         return -1;
     }
@@ -1128,8 +1135,16 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
     return 0;
 }
 
-static int ssh_auth_password(sftp_session_t *s, const char *user, const char *pass,
-                             char *err, size_t err_sz) {
+/* Read a comma-separated SSH name-list (e.g. "publickey,password") into out.
+ * Returns 1 when a non-empty list was read. */
+static int ssh_read_methods(const unsigned char *p, size_t plen, char *out, size_t out_sz) {
+    sftp_r_t r = { p + 1, plen - 1, 0 };
+    (void)r_cstr(&r, out, out_sz);
+    return out[0] != 0;
+}
+
+static int ssh_auth(sftp_session_t *s, const char *user, const char *pass,
+                    char *err, size_t err_sz) {
     unsigned char buf[1024];
     sftp_w_t w;
 
@@ -1146,21 +1161,84 @@ static int ssh_auth_password(sftp_session_t *s, const char *user, const char *pa
         return -1;
     }
 
+    /* Probe with "none" first: the server's USERAUTH_FAILURE name-list is the
+     * authoritative set of methods it accepts for this user (OpenSSH omits
+     * methods disabled by config/Match blocks, e.g. password-only,
+     * keyboard-interactive-only, or publickey-only servers). */
     w_init(&w, buf, sizeof(buf));
     w_u8(&w, SSH_MSG_USERAUTH_REQUEST);
     w_cstr(&w, user);
     w_cstr(&w, "ssh-connection");
-    w_cstr(&w, "password");
-    w_u8(&w, 0); /* FALSE: not a password change */
-    w_cstr(&w, pass);
-    int rc = -1;
-    if (w.err) {
-        set_err(err, err_sz, "Credentials too long");
-        goto out;
-    }
-    if (ssh_send_pkt(s, buf, w.len, err, err_sz) < 0) goto out;
-    sftp_wipe(buf, sizeof(buf));
+    w_cstr(&w, "none");
+    if (ssh_send_pkt(s, buf, w.len, err, err_sz) < 0) return -1;
 
+    char methods[256] = {0};
+    int have_list = 0;
+    for (;;) {
+        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+        if (plen < 1) {
+            set_err(err, err_sz, "Empty auth response");
+            return -1;
+        }
+        if (p[0] == SSH_MSG_USERAUTH_BANNER) continue;
+        if (p[0] == SSH_MSG_USERAUTH_SUCCESS) return 0; /* "none" accepted outright */
+        if (p[0] == SSH_MSG_USERAUTH_FAILURE) {
+            have_list = ssh_read_methods(p, plen, methods, sizeof(methods));
+            break;
+        }
+        set_err(err, err_sz, "Unexpected SSH auth message (%u)", p[0]);
+        return -1;
+    }
+
+    int use_password = 0, use_kbdint = 0;
+    if (have_list) {
+        use_password = sftp_list_has(methods, "password");
+        use_kbdint = sftp_list_has(methods, "keyboard-interactive");
+        if (!use_password && !use_kbdint) {
+            if (sftp_list_has(methods, "publickey"))
+                set_err(err, err_sz,
+                        "SFTP server allows only publickey "
+                        "(password/keyboard-interactive not enabled for this user)");
+            else
+                set_err(err, err_sz, "SFTP authentication failed (allowed: %s)", methods);
+            return -1;
+        }
+    } else {
+        /* Non-standard server with no method list: try password directly. */
+        use_password = 1;
+    }
+
+    if (use_password) {
+        w_init(&w, buf, sizeof(buf));
+        w_u8(&w, SSH_MSG_USERAUTH_REQUEST);
+        w_cstr(&w, user);
+        w_cstr(&w, "ssh-connection");
+        w_cstr(&w, "password");
+        w_u8(&w, 0); /* FALSE: not a password change */
+        w_cstr(&w, pass);
+        if (w.err) {
+            set_err(err, err_sz, "Credentials too long");
+            return -1;
+        }
+        if (ssh_send_pkt(s, buf, w.len, err, err_sz) < 0) return -1;
+        sftp_wipe(buf, sizeof(buf));
+    } else {
+        w_init(&w, buf, sizeof(buf));
+        w_u8(&w, SSH_MSG_USERAUTH_REQUEST);
+        w_cstr(&w, user);
+        w_cstr(&w, "ssh-connection");
+        w_cstr(&w, "keyboard-interactive");
+        w_cstr(&w, "en-US"); /* language tag */
+        w_u8(&w, 0);         /* no submethods */
+        if (w.err) {
+            set_err(err, err_sz, "Credentials too long");
+            return -1;
+        }
+        if (ssh_send_pkt(s, buf, w.len, err, err_sz) < 0) return -1;
+        sftp_wipe(buf, sizeof(buf));
+    }
+
+    int rc = -1;
     for (;;) {
         if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) goto out;
         if (plen < 1) {
@@ -1173,12 +1251,42 @@ static int ssh_auth_password(sftp_session_t *s, const char *user, const char *pa
             goto out;
         }
         if (p[0] == SSH_MSG_USERAUTH_FAILURE) {
-            sftp_r_t r = { p + 1, plen - 1, 0 };
-            char methods[256] = {0};
-            (void)r_cstr(&r, methods, sizeof(methods));
+            char methods2[256] = {0};
+            ssh_read_methods(p, plen, methods2, sizeof(methods2));
             set_err(err, err_sz, "SFTP authentication failed (allowed: %s)",
-                    methods[0] ? methods : "none");
+                    methods2[0] ? methods2 : "none");
             goto out;
+        }
+        if (p[0] == SSH_MSG_USERAUTH_INFO_REQUEST && use_kbdint) {
+            /* RFC 4256: answer every prompt with the password. */
+            sftp_r_t r = { p + 1, plen - 1, 0 };
+            char name[128] = {0}, instr[256] = {0}, lang[64] = {0};
+            (void)r_cstr(&r, name, sizeof(name));
+            (void)r_cstr(&r, instr, sizeof(instr));
+            (void)r_cstr(&r, lang, sizeof(lang));
+            uint32_t nprompts = 0;
+            if (!r_u32(&r, &nprompts)) {
+                set_err(err, err_sz, "Malformed keyboard-interactive request");
+                goto out;
+            }
+            if (nprompts > 16) nprompts = 16;
+            w_init(&w, buf, sizeof(buf));
+            w_u8(&w, SSH_MSG_USERAUTH_INFO_RESPONSE);
+            w_u32(&w, nprompts);
+            for (uint32_t i = 0; i < nprompts; i++) {
+                char prompt[256] = {0};
+                (void)r_cstr(&r, prompt, sizeof(prompt));
+                uint32_t echo = 0;
+                (void)r_u32(&r, &echo);
+                w_cstr(&w, pass);
+            }
+            if (w.err) {
+                set_err(err, err_sz, "Credentials too long");
+                goto out;
+            }
+            if (ssh_send_pkt(s, buf, w.len, err, err_sz) < 0) goto out;
+            sftp_wipe(buf, sizeof(buf));
+            continue;
         }
         set_err(err, err_sz, "Unexpected SSH auth message (%u)", p[0]);
         goto out;
@@ -1203,22 +1311,30 @@ static int ssh_open_sftp_channel(sftp_session_t *s, char *err, size_t err_sz) {
     w_u32(&w, SFTP_LOCAL_MAXPKT);
     if (ssh_send_pkt(s, buf, w.len, err, err_sz) < 0) return -1;
 
-    const unsigned char *p;
-    size_t plen;
-    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
-    if (plen < 1 || p[0] != SSH_MSG_CHANNEL_OPEN_CONF) {
-        if (plen >= 1 && p[0] == SSH_MSG_CHANNEL_OPEN_FAIL) {
-            sftp_r_t r = { p + 1, plen - 1, 0 };
+    /* Wait for the confirmation, tolerating transient packets the server may
+     * interleave (hostkeys-00@openssh.com global requests, window adjusts,
+     * ignores) before it sends CHANNEL_OPEN_CONFIRMATION. */
+    const unsigned char *p = NULL;
+    size_t plen = 0;
+    for (;;) {
+        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+        if (plen < 1) continue;
+        if (p[0] == SSH_MSG_CHANNEL_OPEN_CONF) break;
+        if (p[0] == SSH_MSG_CHANNEL_OPEN_FAIL) {
+            sftp_r_t fr = { p + 1, plen - 1, 0 };
             uint32_t rc_chan = 0, reason = 0;
             char desc[160] = {0};
-            (void)r_u32(&r, &rc_chan);
-            (void)r_u32(&r, &reason);
-            (void)r_cstr(&r, desc, sizeof(desc));
+            (void)r_u32(&fr, &rc_chan);
+            (void)r_u32(&fr, &reason);
+            (void)r_cstr(&fr, desc, sizeof(desc));
             set_err(err, err_sz, "SSH channel open failed (%u): %s", reason, desc);
-        } else {
-            set_err(err, err_sz, "Expected SSH_MSG_CHANNEL_OPEN_CONFIRMATION");
+            return -1;
         }
-        return -1;
+        if (p[0] == SSH_MSG_CHANNEL_WINDOW_ADJUST && plen >= 9) {
+            s->remote_window += rd32(p + 5);
+            continue;
+        }
+        /* Unknown/transient packet: keep waiting for the confirmation. */
     }
     sftp_r_t r = { p + 1, plen - 1, 0 };
     uint32_t recip = 0;
@@ -1611,7 +1727,7 @@ sftp_session_t *sftp_open(const sftp_config_t *cfg, const char *expect_fp,
     }
 
     if (ssh_kex(s, server_banner, expect_fp, err, err_sz) < 0) goto fail;
-    if (ssh_auth_password(s, cfg->user, cfg->pass, err, err_sz) < 0) goto fail;
+    if (ssh_auth(s, cfg->user, cfg->pass, err, err_sz) < 0) goto fail;
     if (ssh_open_sftp_channel(s, err, err_sz) < 0) goto fail;
     if (fxp_init(s, err, err_sz) < 0) goto fail;
     return s;

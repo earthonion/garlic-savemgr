@@ -167,6 +167,66 @@ def run_case(harness, tmpdir, name, key_type, key_bits, hk_alg, cipher, mac, exp
             sshd.kill()
 
 
+def run_multi_hostkey_case(harness, tmpdir):
+    """Regression test for RFC 4253 §7.1 client-preference negotiation:
+    server advertises rsa-sha2-512 first and aes128-ctr/non-EtM first, while
+    client prefers ecdsa-sha2-nistp256, aes256-ctr, and EtM."""
+    port = free_port()
+    ec_key = os.path.join(tmpdir, "hk_multi_ec")
+    rsa_key = os.path.join(tmpdir, "hk_multi_rsa")
+    cfg_path = os.path.join(tmpdir, "sshd_multi.conf")
+    subprocess.check_call(["ssh-keygen", "-q", "-t", "ecdsa", "-b", "256", "-N", "", "-f", ec_key])
+    subprocess.check_call(["ssh-keygen", "-q", "-t", "rsa", "-b", "2048", "-N", "", "-f", rsa_key])
+    ec_fp = key_fingerprint(ec_key + ".pub")
+
+    cfg = "\n".join([
+        f"Port {port}",
+        "ListenAddress 127.0.0.1",
+        f"HostKey {rsa_key}",
+        f"HostKey {ec_key}",
+        "HostKeyAlgorithms rsa-sha2-512,rsa-sha2-256,ecdsa-sha2-nistp256",
+        "KexAlgorithms curve25519-sha256",
+        "Ciphers aes128-ctr,aes256-ctr",
+        "MACs hmac-sha2-256,hmac-sha2-256-etm@openssh.com",
+        "PasswordAuthentication yes",
+        "KbdInteractiveAuthentication no",
+        "PubkeyAuthentication no",
+        "UsePAM no",
+        "PidFile none",
+        "StrictModes no",
+        "LogLevel ERROR",
+        f"AuthorizedKeysFile {tmpdir}/no_auth_keys",
+        "",
+    ])
+    with open(cfg_path, "w") as f:
+        f.write(cfg)
+
+    sshd = subprocess.Popen(
+        [shutil.which("sshd"), "-D", "-e", "-f", cfg_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        if not wait_port(port):
+            _, err = sshd.communicate(timeout=2)
+            raise RuntimeError(f"sshd (multi) did not start: {err.decode(errors='replace')}")
+        res = subprocess.run(
+            [harness, "127.0.0.1", str(port), os.environ.get("USER", "nobody"), ec_fp],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        out = res.stdout.strip()
+        assert "SFTP authentication failed (allowed:" in out, f"multi: unexpected output: {out!r} / {res.stderr!r}"
+        print(f"ok  multi_client_order: RFC 4253 §7.1 client preference verified ({ec_fp})")
+    finally:
+        sshd.terminate()
+        try:
+            sshd.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            sshd.kill()
+
+
 def main():
     if not shutil.which("sshd") or not shutil.which("ssh-keygen"):
         print("skip: sshd or ssh-keygen not available")
@@ -194,6 +254,7 @@ def main():
                  "rsa-sha2-256", "aes128-ctr", "hmac-sha2-256")
         run_case(harness, tmpdir, "rsa512_etm", "rsa", 2048,
                  "rsa-sha2-512", "aes192-ctr", "hmac-sha2-256-etm@openssh.com")
+        run_multi_hostkey_case(harness, tmpdir)
         run_case(harness, tmpdir, "bad_fp", "ecdsa", 256,
                  "ecdsa-sha2-nistp256", "aes256-ctr", "hmac-sha2-256-etm@openssh.com",
                  expect_fp="SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
