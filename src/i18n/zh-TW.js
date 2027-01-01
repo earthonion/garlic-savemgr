@@ -163,7 +163,7 @@ window.GARLIC_I18N['zh-TW'] = {
     'plugins.stash': '安全屋藏款',
     'plugins.empty_wallets': '兩人的錢包都是空的。此存檔沒有隨身現金紀錄。',
     'plugins.cash': '現金',
-    'plugins.install': '安裝 JSON 外掛',
+    'plugins.install': '安裝 JavaScript 外掛',
     'plugins.mounted': '已掛載存檔',
     'plugins.local': '本機檔案',
     'plugins.none': '此使用者沒有相容的存檔。',

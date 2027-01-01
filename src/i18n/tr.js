@@ -163,7 +163,7 @@ window.GARLIC_I18N['tr'] = {
     'plugins.stash': 'Güvenli evdeki para',
     'plugins.empty_wallets': 'İki cüzdan da boş. Bu kayıtta cep parası girdisi yok.',
     'plugins.cash': 'Nakit',
-    'plugins.install': 'JSON eklentisi kur',
+    'plugins.install': 'JavaScript eklentisi kur',
     'plugins.mounted': 'Bağlı kayıt',
     'plugins.local': 'Yerel dosya',
     'plugins.none': 'Bu profil için uyumlu kayıt yok.',

@@ -163,7 +163,7 @@ window.GARLIC_I18N['ar'] = {
     'plugins.stash': 'الخزنة في المنزل الآمن',
     'plugins.empty_wallets': 'المحفظتان فارغتان. لا توجد سجلات للنقود في هذا الحفظ.',
     'plugins.cash': 'النقود',
-    'plugins.install': 'تثبيت إضافة JSON',
+    'plugins.install': 'تثبيت إضافة JavaScript',
     'plugins.mounted': 'الحفظ المتصل',
     'plugins.local': 'ملف محلي',
     'plugins.none': 'لا توجد ملفات حفظ متوافقة لهذا الملف الشخصي.',

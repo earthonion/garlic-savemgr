@@ -163,7 +163,7 @@ window.GARLIC_I18N['ru'] = {
     'plugins.stash': 'Тайник в убежище',
     'plugins.empty_wallets': 'Оба кошелька пусты. В этом сохранении нет записей о наличных в кошельках.',
     'plugins.cash': 'Наличные',
-    'plugins.install': 'Установить плагин JSON',
+    'plugins.install': 'Установить плагин JavaScript',
     'plugins.mounted': 'Подключённое сохранение',
     'plugins.local': 'Локальный файл',
     'plugins.none': 'Для этого профиля нет совместимых сохранений.',

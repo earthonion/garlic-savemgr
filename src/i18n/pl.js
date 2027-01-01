@@ -163,7 +163,7 @@ window.GARLIC_I18N['pl'] = {
     'plugins.stash': 'Schowek w kryjówce',
     'plugins.empty_wallets': 'Oba portfele są puste. Ten zapis nie zawiera wpisów gotówki w portfelu.',
     'plugins.cash': 'Gotówka',
-    'plugins.install': 'Zainstaluj wtyczkę JSON',
+    'plugins.install': 'Zainstaluj wtyczkę JavaScript',
     'plugins.mounted': 'Zamontowany zapis',
     'plugins.local': 'Plik lokalny',
     'plugins.none': 'Brak zgodnych zapisów dla tego profilu.',

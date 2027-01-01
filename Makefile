@@ -1,5 +1,5 @@
 PS5_PAYLOAD_SDK ?= /opt/ps5-payload-sdk
-VERSION ?= 2.0.17
+VERSION ?= 2.0.18
 
 PS5_CC := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 PS5_INCDIR := $(PS5_PAYLOAD_SDK)/target/include
@@ -25,14 +25,18 @@ all: garlic-savemgr.elf
 
 .DELETE_ON_ERROR:
 
-src/ui.h: src/ui.html src/plugins.js $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(I18N_FILES) Makefile
+src/ui.h: src/ui.html src/plugins.js examples/gta_money.js $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(I18N_FILES) Makefile
 	@set -e; \
 	ui_tmp=$$(mktemp); \
-	trap 'rm -f "$$ui_tmp"' EXIT HUP INT TERM; \
+	example_tmp=$$(mktemp); \
+	trap 'rm -f "$$ui_tmp" "$$example_tmp"' EXIT HUP INT TERM; \
 	sed 's/__VERSION__/v$(VERSION)/g' $< > "$$ui_tmp"; \
 	sed -i "s|branding/fira.woff2|data:font/woff2;base64,$$(base64 -w0 src/branding/fira.woff2)|g; s|branding/favicon.svg|data:image/svg+xml;base64,$$(base64 -w0 src/branding/favicon.svg)|g" "$$ui_tmp"; \
 	sed -i '/^"__PLUGINS__";$$/r src/plugins.js' "$$ui_tmp"; \
 	sed -i '/^"__PLUGINS__";$$/d' "$$ui_tmp"; \
+	python3 -c 'import json,sys; print("const GarlicGtaMoneyPlugin = {version: 3, name: \"GTA VI · Pocket cash\", code: " + json.dumps(open(sys.argv[1], encoding="utf-8").read()) + "};")' examples/gta_money.js > "$$example_tmp"; \
+	sed -i '/^"__GTA_MONEY_PLUGIN__";$$/r '"$$example_tmp" "$$ui_tmp"; \
+	sed -i '/^"__GTA_MONEY_PLUGIN__";$$/d' "$$ui_tmp"; \
 	sed -i '/^"__MARKDOWN_IT__";$$/r $(MARKDOWN_JS)' "$$ui_tmp"; \
 	sed -i '/^"__MARKDOWN_IT__";$$/d' "$$ui_tmp"; \
 	for file in $(I18N_FILES); do sed -i '/^"__I18N_DICTIONARIES__";$$/r '"$$file" "$$ui_tmp"; done; \
@@ -69,7 +73,7 @@ clean:
 	rm -f garlic-savemgr.elf src/ui.h src/sqlite3.o src/miniz_tinfl.o src/_ui_tmp.html
 	rm -rf build/bearssl $(BEARSSL_LIB)
 
-ui-preview: src/ui.html src/plugins.js $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(I18N_FILES)
+ui-preview: src/ui.html src/plugins.js examples/gta_money.js $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(I18N_FILES)
 	mkdir -p $(PREVIEW_DIR)/branding
 	cp $(BRAND_FILES) $(PREVIEW_DIR)/branding/
 	sed 's/__VERSION__/local-preview/g' src/ui.html > $(PREVIEW_DIR)/index.html
@@ -77,6 +81,9 @@ ui-preview: src/ui.html src/plugins.js $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(
 	sed -i '/^"__I18N_DICTIONARIES__";$$/d' $(PREVIEW_DIR)/index.html
 	sed -i '/^"__PLUGINS__";$$/r src/plugins.js' $(PREVIEW_DIR)/index.html
 	sed -i '/^"__PLUGINS__";$$/d' $(PREVIEW_DIR)/index.html
+	python3 -c 'import json,sys; print("const GarlicGtaMoneyPlugin = {version: 3, name: \"GTA VI · Pocket cash\", code: " + json.dumps(open(sys.argv[1], encoding="utf-8").read()) + "};")' examples/gta_money.js > $(PREVIEW_DIR)/gta-money.js
+	sed -i '/^"__GTA_MONEY_PLUGIN__";$$/r $(PREVIEW_DIR)/gta-money.js' $(PREVIEW_DIR)/index.html
+	sed -i '/^"__GTA_MONEY_PLUGIN__";$$/d' $(PREVIEW_DIR)/index.html
 	sed -i '/^"__MARKDOWN_IT__";$$/r $(MARKDOWN_JS)' $(PREVIEW_DIR)/index.html
 	sed -i '/^"__MARKDOWN_IT__";$$/d' $(PREVIEW_DIR)/index.html
 	@echo "UI preview: http://127.0.0.1:$(PREVIEW_PORT)/"

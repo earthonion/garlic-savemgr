@@ -163,7 +163,7 @@ window.GARLIC_I18N['hi'] = {
     'plugins.stash': 'सेफ़हाउस की नकदी',
     'plugins.empty_wallets': 'दोनों बटुए खाली हैं। इस सेव में जेब की नकदी का कोई रिकॉर्ड नहीं है।',
     'plugins.cash': 'नकद',
-    'plugins.install': 'JSON प्लगइन इंस्टॉल करें',
+    'plugins.install': 'JavaScript प्लगइन इंस्टॉल करें',
     'plugins.mounted': 'माउंट किया गया सेव',
     'plugins.local': 'स्थानीय फ़ाइल',
     'plugins.none': 'इस प्रोफ़ाइल के लिए कोई संगत सेव नहीं है।',

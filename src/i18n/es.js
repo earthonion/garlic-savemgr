@@ -163,7 +163,7 @@ window.GARLIC_I18N['es'] = {
     'plugins.stash': 'Escondite del refugio',
     'plugins.empty_wallets': 'Ambas carteras están vacías. Esta partida no contiene registros de efectivo.',
     'plugins.cash': 'Efectivo',
-    'plugins.install': 'Instalar complemento JSON',
+    'plugins.install': 'Instalar complemento JavaScript',
     'plugins.mounted': 'Partida montada',
     'plugins.local': 'Archivo local',
     'plugins.none': 'No hay partidas compatibles para este perfil.',

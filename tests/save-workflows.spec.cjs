@@ -7,6 +7,8 @@ const scripts = fs.readdirSync(bundle).filter(name => name.endsWith('.js'))
     .map(name => fs.readFileSync(path.join(bundle, name), 'utf8')).join('\n');
 const ui = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui.html'), 'utf8')
   .replace('"__PLUGINS__";', () => fs.readFileSync(path.join(__dirname, '..', 'src', 'plugins.js'), 'utf8'))
+  .replace('"__GTA_MONEY_PLUGIN__";', () => `const GarlicGtaMoneyPlugin = ${JSON.stringify({version: 3,
+    name: 'GTA VI · Pocket cash', code: fs.readFileSync(path.join(__dirname, '..', 'examples', 'gta_money.js'), 'utf8')})};`)
   .replace('"__MARKDOWN_IT__";', () => fs.readFileSync(path.join(__dirname, '..', 'third_party',
     'markdown-it', 'markdown-it-15.2.1.min.js'), 'utf8'))
   .replace('"__I18N_DICTIONARIES__";', () => scripts);
@@ -1272,38 +1274,25 @@ const pluginSave = {
   title_name: 'Example', usb: false, backup: false, mtime: 1700000000,
 };
 
-test('plugin catalog filters by profile, title and editable story slots before mounting', async ({ page }) => {
-  const gta = {...pluginSave, title_id: 'PPSA01547', save_name: 'sdimg_SAVEDATASARC0001'};
-  const saves = [
-    {...gta, title_id: 'PPSA12345'}, {...gta, uid: 'other'}, {...gta, backup: true},
-    {...gta, usb: true}, {...gta, save_name: 'sdimg_SAVEDATAPlayer'}, gta,
-    {...gta, title_id: 'PPSA29660', save_name: 'sdimg_sce_sdmemory'},
-    {...gta, title_id: 'PPSA38500', save_name: 'sdimg_SAVEDATASARC0009'},
-    pluginSave,
-  ];
+test('plugin page presents the GTA money editor as an example JavaScript plugin', async ({ page }) => {
   let mounts = 0;
   await openApp(page, {
-    '/api/saves': route => json(route, {saves}),
+    '/api/saves': route => json(route, {saves: [pluginSave]}),
     '/api/mount': route => { mounts++; return json(route, {error: 'Unexpected mount'}); },
   });
   await page.setViewportSize({width: 400, height: 850});
-  await page.waitForFunction(() => S.length === 9 && drawerOpen);
+  await page.waitForFunction(() => S.length === 1 && drawerOpen);
   await page.locator('.hamburger').click();
   await page.locator('#mobmenu [data-tab="plugins"]').click();
-  await expect(page.locator('#pluginList .plugin-count')).toHaveText('3');
+  await expect(page.locator('#pluginAdd')).toContainText('Install JavaScript plugin');
+  await expect(page.locator('#pluginList button').first()).toContainText('GTA VI');
+  await expect(page.locator('#pluginList .plugin-count').first()).toHaveText('JS');
   await page.locator('#pluginList button').first().click();
-  await expect(page.locator('#pluginSaves button')).toHaveCount(3);
-  await expect(page.locator('#pluginSaves .plugin-group')).toHaveCount(3);
-  await expect(page.locator('#pluginSaves button').filter({hasText: 'Slot 9'})).toContainText('SARC0009');
-  await expect(page.locator('#pluginSaves button').filter({hasText: 'Autosave'})).toContainText('memory.dat');
-  await expect(page.locator('#pluginSaves')).not.toContainText('SAVEDATAPlayer');
-  await expect(page.locator('#pluginLocal')).toHaveCount(0);
+  await expect(page.locator('#pluginRun')).toBeVisible();
+  await expect(page.locator('#pluginSaves')).toHaveCount(0);
+  await expect(page.locator('#pluginRemove')).toHaveCount(0);
   await page.locator('#pluginBrowse').click();
   await expect(page.locator('#pluginList')).toBeVisible();
-  await expect(page.locator('#pluginSaves')).toBeHidden();
-  await page.evaluate(() => selectUser('other-user'));
-  await page.locator('#pluginList button').first().click();
-  await expect(page.locator('#pluginStatus')).toContainText('No compatible saves');
   expect(mounts).toBe(0);
 });
 
@@ -1407,15 +1396,16 @@ test('mounted plugin edits require confirmation and include the original bytes',
 });
 
 const executablePlugin = {
-  version: 2,
+  version: 3,
   name: 'Executable editor',
-  titleId: pluginExample.titleId,
-  file: pluginExample.file,
-  code: `export async function run(ctx) {
-    const bytes = await ctx.decrypt();
+  code: `export async function run(api) {
+    const [save] = await api.listSaves();
+    await api.mount(save);
+    const bytes = await api.read('data.bin');
     bytes[2] = 42;
-    await ctx.download('modified.bin', bytes);
-    await ctx.encrypt(bytes);
+    await api.download('modified.bin', bytes);
+    await api.write('data.bin', bytes);
+    await api.unmount();
   }`,
 };
 
@@ -1432,11 +1422,13 @@ test('JavaScript plugins edit, download and apply through the host API', async (
     },
     '/api/unmount': route => { unmounted = true; return json(route, {ok: true}); },
   });
-  await page.evaluate(plugin => localStorage.setItem('garlic_editors_v1', JSON.stringify([plugin])), executablePlugin);
   await page.locator('nav [data-tab="plugins"]').click();
+  await page.locator('#pluginFile').setInputFiles({
+    name: 'editor.js', mimeType: 'text/javascript', buffer: Buffer.from(executablePlugin.code),
+  });
   await page.locator('#pluginList button').last().click();
   const modifiedEvent = page.waitForEvent('download');
-  await page.locator('#pluginSaves button').click();
+  await page.locator('#pluginRun').click();
   const modified = await modifiedEvent;
   expect(modified.suggestedFilename()).toBe('modified.bin');
   expect(fs.readFileSync(await modified.path())).toEqual(Buffer.from([0xab, 0xcd, 42, 0, 55]));
@@ -1447,6 +1439,7 @@ test('JavaScript plugins edit, download and apply through the host API', async (
   expect(fs.readFileSync(await backup.path())).toEqual(original);
   await expect.poll(() => body).toEqual(Buffer.concat([original, Buffer.from([0xab, 0xcd, 42, 0, 55])]));
   await expect.poll(() => unmounted).toBe(true);
+  await expect(page.locator('#pluginStatus')).toContainText('Plugin applied 1 file change');
 });
 
 test('JavaScript plugin cancellation prevents writes and still unmounts', async ({ page }) => {
@@ -1461,12 +1454,49 @@ test('JavaScript plugin cancellation prevents writes and still unmounts', async 
     },
     '/api/unmount': route => { unmounted = true; return json(route, {ok: true}); },
   });
-  const plugin = {...executablePlugin, code: 'export async function run(ctx) { await ctx.encrypt(new Uint8Array([1, 2, 3])); }'};
+  const plugin = {...executablePlugin, code: `export async function run(api) {
+    const [save] = await api.listSaves();
+    await api.mount(save);
+    await api.write('data.bin', new Uint8Array([1, 2, 3]));
+  }`};
   await page.evaluate(value => localStorage.setItem('garlic_editors_v1', JSON.stringify([value])), plugin);
   await page.locator('nav [data-tab="plugins"]').click();
   await page.locator('#pluginList button').last().click();
-  await page.locator('#pluginSaves button').click();
+  await page.locator('#pluginRun').click();
   await page.locator('#cmNo').click();
   await expect.poll(() => unmounted).toBe(true);
   expect(body).toBeUndefined();
+});
+
+
+test('JavaScript plugin API reads nested files and downloads a full backup without writes', async ({ page }) => {
+  let unmounted = false;
+  await openApp(page, {
+    '/api/saves': route => json(route, {saves: [pluginSave]}),
+    '/api/mount': route => json(route, {title_id: pluginSave.title_id, files: [{name: 'nested/data.bin', size: 3}]}),
+    '/api/files': route => json(route, {files: [{name: 'nested/data.bin', size: 3}]}),
+    '/api/plugins/read': (route, url) => {
+      expect(url.searchParams.get('name')).toBe('nested/data.bin');
+      return route.fulfill({contentType: 'application/octet-stream', body: Buffer.from([1, 2, 3])});
+    },
+    '/api/download': route => route.fulfill({contentType: 'application/zip', body: Buffer.from([80, 75, 3, 4])}),
+    '/api/unmount': route => { unmounted = true; return json(route, {ok: true}); },
+  });
+  const plugin = {...executablePlugin, code: `export async function run(api) {
+    const [save] = await api.listSaves();
+    await api.mount(save);
+    const files = await api.files();
+    if (files[0].name !== 'nested/data.bin') throw new Error('File listing failed');
+    const bytes = await api.read('nested/data.bin');
+    await api.download('copy.bin', bytes);
+    await api.backup();
+    await api.unmount();
+  }`};
+  await page.evaluate(value => localStorage.setItem('garlic_editors_v1', JSON.stringify([value])), plugin);
+  await page.locator('nav [data-tab="plugins"]').click();
+  await page.locator('#pluginList button').last().click();
+  const backupEvent = page.waitForEvent('download', download => download.suggestedFilename() === 'sdimg_Coins.zip');
+  await page.locator('#pluginRun').click();
+  await backupEvent;
+  await expect.poll(() => unmounted).toBe(true);
 });

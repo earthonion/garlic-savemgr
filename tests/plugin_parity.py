@@ -54,13 +54,16 @@ def examples():
 
 
 script = """
-const plugins = require('./src/plugins.js');
 const fs = require('fs');
-const save = new Uint8Array(fs.readFileSync(0));
-const editor = plugins.open(save, null, process.argv[2]);
-const changes = JSON.parse(process.argv[1]);
-const output = editor.edit(editor.fields.map(f => changes[f.inv] ?? f.value));
-process.stdout.write(output);
+(async () => {
+  const source = fs.readFileSync('./examples/gta_money.js', 'utf8');
+  const {cashEditor} = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  const save = new Uint8Array(fs.readFileSync(0));
+  const editor = cashEditor(save, process.argv[2] === 'memory.dat');
+  const changes = JSON.parse(process.argv[1]);
+  const output = editor.edit(editor.fields.map(f => changes[f.inv] ?? f.value));
+  process.stdout.write(output);
+})().catch(error => { console.error(error); process.exit(1); });
 """
 count = 0
 for case, data, changes in examples():

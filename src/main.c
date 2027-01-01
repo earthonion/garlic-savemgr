@@ -5424,7 +5424,7 @@ static void plugin_file(int sock, char *req, int n, char *iobuf, const char *url
     const save_entry_t *save = &g_saves[g_mounted_idx];
     if (!plugin_slot_matches(save, url) || strcmp(save->path, g_mounted_path) ||
         url_query_param(url, "name", name, sizeof(name)) || !chives_path_safe(name) ||
-        strchr(name, '/') || name[0] == '.' || chives_is_sidecar(name) ||
+        name[0] == '.' || chives_is_sidecar(name) ||
         !strcasecmp(name, "keystone") || strcasestr(name, ".sfo") ||
         snprintf(path, sizeof(path), "%s/%s", g_mount_point, name) >= (int)sizeof(path)) {
         http_json(sock, "{\"error\":\"Invalid plugin target\"}");

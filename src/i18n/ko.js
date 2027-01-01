@@ -163,7 +163,7 @@ window.GARLIC_I18N['ko'] = {
     'plugins.stash': '은신처 보관금',
     'plugins.empty_wallets': '두 지갑이 모두 비어 있습니다. 이 세이브에 소지금 기록이 없습니다.',
     'plugins.cash': '소지금',
-    'plugins.install': 'JSON 플러그인 설치',
+    'plugins.install': 'JavaScript 플러그인 설치',
     'plugins.mounted': '마운트된 세이브',
     'plugins.local': '로컬 파일',
     'plugins.none': '이 프로필에 호환되는 세이브가 없습니다.',

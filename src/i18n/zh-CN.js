@@ -15,7 +15,7 @@ window.GARLIC_I18N['zh-CN'] = {
     'plugins.stash': '安全屋藏款',
     'plugins.empty_wallets': '两人的钱包都是空的。此存档没有随身现金记录。',
     'plugins.cash': '现金',
-    'plugins.install': '安装 JSON 插件',
+    'plugins.install': '安装 JavaScript 插件',
     'plugins.mounted': '已挂载存档',
     'plugins.local': '本地文件',
     'plugins.none': '此用户没有兼容的存档。',

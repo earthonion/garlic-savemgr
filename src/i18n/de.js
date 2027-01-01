@@ -163,7 +163,7 @@ window.GARLIC_I18N['de'] = {
     'plugins.stash': 'Versteck im Unterschlupf',
     'plugins.empty_wallets': 'Beide Geldbörsen sind leer. Dieser Spielstand enthält keine Bargeldeinträge.',
     'plugins.cash': 'Bargeld',
-    'plugins.install': 'JSON-Plugin installieren',
+    'plugins.install': 'JavaScript-Plugin installieren',
     'plugins.mounted': 'Eingebundener Spielstand',
     'plugins.local': 'Lokale Speicherdatei',
     'plugins.none': 'Keine kompatiblen Spielstände für dieses Profil.',

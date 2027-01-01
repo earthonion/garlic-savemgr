@@ -163,7 +163,7 @@ window.GARLIC_I18N['it'] = {
     'plugins.stash': 'Scorta del rifugio',
     'plugins.empty_wallets': 'Entrambi i portafogli sono vuoti. Questo salvataggio non contiene voci di contanti.',
     'plugins.cash': 'Contanti',
-    'plugins.install': 'Installa plugin JSON',
+    'plugins.install': 'Installa plugin JavaScript',
     'plugins.mounted': 'Salvataggio montato',
     'plugins.local': 'File locale',
     'plugins.none': 'Nessun salvataggio compatibile per questo profilo.',

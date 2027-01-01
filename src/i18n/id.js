@@ -163,7 +163,7 @@ window.GARLIC_I18N['id'] = {
     'plugins.stash': 'Simpanan rumah aman',
     'plugins.empty_wallets': 'Kedua dompet kosong. Simpanan ini tidak memiliki catatan uang tunai di dompet.',
     'plugins.cash': 'Uang tunai',
-    'plugins.install': 'Pasang plugin JSON',
+    'plugins.install': 'Pasang plugin JavaScript',
     'plugins.mounted': 'Simpanan terpasang',
     'plugins.local': 'File lokal',
     'plugins.none': 'Tidak ada simpanan yang kompatibel untuk profil ini.',

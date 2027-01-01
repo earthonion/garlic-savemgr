@@ -163,7 +163,7 @@ window.GARLIC_I18N['ja'] = {
     'plugins.stash': '隠れ家の貯金',
     'plugins.empty_wallets': '両方の財布が空です。このセーブには所持金の記録がありません。',
     'plugins.cash': '所持金',
-    'plugins.install': 'JSON プラグインを追加',
+    'plugins.install': 'JavaScript プラグインを追加',
     'plugins.mounted': 'マウント中のセーブ',
     'plugins.local': 'ローカルファイル',
     'plugins.none': 'このプロフィールに対応するセーブはありません。',

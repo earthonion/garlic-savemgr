@@ -163,7 +163,7 @@ window.GARLIC_I18N['pt-BR'] = {
     'plugins.stash': 'Reserva da casa segura',
     'plugins.empty_wallets': 'As duas carteiras estão vazias. Este save não contém registros de dinheiro na carteira.',
     'plugins.cash': 'Dinheiro em espécie',
-    'plugins.install': 'Instalar plugin JSON',
+    'plugins.install': 'Instalar plugin JavaScript',
     'plugins.mounted': 'Save montado',
     'plugins.local': 'Arquivo local',
     'plugins.none': 'Nenhum save compatível com este perfil.',

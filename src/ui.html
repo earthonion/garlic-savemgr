@@ -982,6 +982,11 @@
 </script>
 <script>
 "__PLUGINS__";
+</script>
+<script>
+"__GTA_MONEY_PLUGIN__";
+</script>
+<script>
 window.GARLIC_I18N = {};
 "__I18N_DICTIONARIES__";
 
@@ -1785,28 +1790,28 @@ function renderPlugins() {
   const panel = $('ct');
   panel.className = 'ct';
   const plugins = installedPlugins();
-  const editors = [null, ...plugins];
-  const label = plugin => plugin ? plugin.name : 'GTA VI · ' + t('plugins.cash', 'Pocket cash');
-  const matches = plugin => S.map((save, index) => ({
+  const editors = [GarlicGtaMoneyPlugin, ...plugins].map(GarlicPlugins.validateAny);
+  const label = plugin => plugin.name;
+  const matches = plugin => plugin.version === 3 ? [] : S.map((save, index) => ({
     save, index, file: GarlicPlugins.target(plugin, save, curUid)
   })).filter(slot => slot.file).sort((a, b) => (b.save.mtime || 0) - (a.save.mtime || 0));
   panel.innerHTML = '<div class="plugin-panel"><aside class="plugin-sidebar"><h2>' + t('nav.plugins', 'Plugins') + '</h2>'
     + '<div id="pluginList"></div><p id="pluginInstallStatus" role="status"></p>'
-    + '<button class="btn" id="pluginAdd">+ ' + t('plugins.install', 'Install JSON plugin') + '</button>'
-    + '<input type="file" id="pluginFile" accept=".json,application/json" hidden></aside>'
+    + '<button class="btn" id="pluginAdd">+ ' + t('plugins.install', 'Install JavaScript plugin') + '</button>'
+    + '<input type="file" id="pluginFile" accept=".js,.json,text/javascript,application/json" hidden></aside>'
     + '<section class="plugin-workspace"><div class="plugin-content" id="pluginView"></div></section></div>';
   const layout = panel.firstElementChild;
   const view = $('pluginView');
   const list = $('pluginList');
   const status = $('pluginInstallStatus');
   for (const plugin of editors) {
-    const count = matches(plugin).length;
+    const count = plugin.version === 3 ? 'JS' : matches(plugin).length;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'plugin-card';
     button.setAttribute('aria-pressed', 'false');
-    const name = plugin ? esc(plugin.name) : 'GTA VI';
-    const description = plugin ? plugin.titleId : t('plugins.cash', 'Pocket cash');
+    const name = esc(plugin.name);
+    const description = plugin.version === 3 ? 'JavaScript' : plugin.titleId;
     button.innerHTML = '<span><strong>' + name + '</strong><small>' + description + '</small></span>'
       + '<span class="plugin-count" aria-label="' + esc(t('saves.count', '{count} saves', {count})) + '">' + count + '</span>';
     button.onclick = () => {
@@ -1822,8 +1827,10 @@ function renderPlugins() {
     if (!file) return;
     event.target.value = '';
     try {
-      if (file.size > 32768 || plugins.length >= 32) throw new Error();
-      const plugin = GarlicPlugins.validateAny(JSON.parse(await file.text()));
+      const source = await file.text(), script = /\.js$/i.test(file.name);
+      if (file.size > (script ? GarlicPlugins.maxSourceBytes : 32768) || plugins.length >= 32) throw new Error();
+      const plugin = script ? GarlicPlugins.validateScript({version: 3,
+        name: file.name.replace(/\.js$/i, ''), code: source}) : GarlicPlugins.validateAny(JSON.parse(source));
       if (plugins.some(p => p.name === plugin.name && p.titleId === plugin.titleId)) throw new Error();
       localStorage.setItem(pluginStorageKey, JSON.stringify([...plugins, plugin]));
       if (status.isConnected) {
@@ -1833,7 +1840,30 @@ function renderPlugins() {
     } catch (_) { status.textContent = t('plugins.invalid', 'Invalid or duplicate plugin'); }
   };
 
+  function showScript(plugin) {
+    for (const [index, button] of [...list.children].entries())
+      button.setAttribute('aria-pressed', String(editors[index] === plugin));
+    view.innerHTML = '<header class="plugin-header"><div><h2>' + esc(label(plugin)) + '</h2>'
+      + '<p class="plugin-subtitle">JavaScript</p></div><div class="plugin-actions">'
+      + '<button class="plugin-secondary" id="pluginBrowse">← ' + t('nav.plugins', 'Plugins') + '</button>'
+      + (editors.indexOf(plugin) > 0 ? '<button class="plugin-secondary" id="pluginRemove">' + t('common.delete', 'Delete') + '</button>' : '')
+      + '</div></header><p>' + t('plugins.script_help', 'This script can choose a save, mount it, download a backup, edit files, and unmount through SaveMgr.') + '</p>'
+      + '<button class="btn grn" id="pluginRun">' + t('plugins.run', 'Run JavaScript plugin') + '</button>'
+      + '<p id="pluginStatus" role="status"></p>';
+    $('pluginBrowse').onclick = () => {
+      layout.classList.remove('has-editor');
+      list.children[editors.indexOf(plugin)].focus();
+    };
+    if (editors.indexOf(plugin) > 0) $('pluginRemove').onclick = () => {
+      plugins.splice(editors.indexOf(plugin) - 1, 1);
+      localStorage.setItem(pluginStorageKey, JSON.stringify(plugins));
+      renderPlugins();
+    };
+    $('pluginRun').onclick = () => runScriptPlugin(plugin, () => showScript(plugin));
+  }
+
   function showSaves(plugin) {
+    if (plugin.version === 3) { showScript(plugin); return; }
     const slots = matches(plugin);
     for (const [index, button] of [...list.children].entries())
       button.setAttribute('aria-pressed', String(editors[index] === plugin));
@@ -1841,14 +1871,15 @@ function renderPlugins() {
       + '<p class="plugin-subtitle">' + esc(profileLabel(curUid)) + '</p></div>'
       + '<div class="plugin-actions">'
       + '<button class="plugin-secondary" id="pluginBrowse">← ' + t('nav.plugins', 'Plugins') + '</button>'
-      + (plugin ? '<button class="plugin-secondary" id="pluginRemove">' + t('common.delete', 'Delete') + '</button>' : '')
+      + (editors.indexOf(plugin) > 0 ? '<button class="plugin-secondary" id="pluginRemove">' + t('common.delete', 'Delete') + '</button>' : '')
       + '</div></header><div id="pluginSaves"></div><p id="pluginStatus" role="status"></p><div id="pluginFields"></div>';
     $('pluginBrowse').onclick = () => {
       layout.classList.remove('has-editor');
       list.children[editors.indexOf(plugin)].focus();
     };
-    if (plugin) $('pluginRemove').onclick = () => {
-      localStorage.setItem(pluginStorageKey, JSON.stringify(plugins.filter(p => p !== plugin)));
+    if (editors.indexOf(plugin) > 0) $('pluginRemove').onclick = () => {
+      plugins.splice(editors.indexOf(plugin) - 1, 1);
+      localStorage.setItem(pluginStorageKey, JSON.stringify(plugins));
       renderPlugins();
     };
     if (!slots.length) {
@@ -1887,7 +1918,7 @@ function renderPlugins() {
     $('pluginSaves').querySelector('button').focus({preventScroll: true});
     $('pluginSaves').closest('.plugin-workspace').scrollTop = 0;
   }
-  showSaves(editors.find(plugin => matches(plugin).length) || null);
+  showSaves(editors[0]);
 }
 
 function pluginQuery(save, file) {
@@ -1942,10 +1973,6 @@ async function openPluginSlot(plugin, {save, index, file}, back) {
     if (!response.ok || !response.headers.get('content-type')?.startsWith('application/octet-stream'))
       throw new Error(t('plugins.unsupported', 'This editor cannot read this file.'));
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (plugin?.version === 2) {
-      await runExecutablePlugin(plugin, {bytes, name: file, target: save, back});
-      return;
-    }
     let editor;
     try { editor = GarlicPlugins.open(bytes, plugin, file, save.title_id); }
     catch (_) { throw new Error(t('plugins.unsupported', 'This editor cannot read this file.')); }
@@ -1978,55 +2005,137 @@ async function openPluginSlot(plugin, {save, index, file}, back) {
   }
 }
 
-async function runExecutablePlugin(plugin, {bytes, name, target, back}) {
+async function runScriptPlugin(plugin, back) {
   const status = $('pluginStatus');
-  let applied = false;
-  let message = '';
+  if (!status || bsy || pluginWriting) return;
+  pluginWriting = true;
   status.textContent = t('plugins.running', 'Running JavaScript plugin...');
+  let current = null, writes = 0, message = '';
+  const originals = new Map();
+  const validName = name => typeof name === 'string' && name.length > 0 && name.length <= 512 &&
+    !name.startsWith('/') && !name.startsWith('.') && !/[\\:\x00]/.test(name) &&
+    !/(^|\/)\.\.?($|\/)/.test(name) && !/^chives\./i.test(name) &&
+    !/(?:^|\/)keystone$/i.test(name) && !/\.sfo$/i.test(name);
+  const requireSave = () => {
+    if (!mt || !current) throw new Error(t('plugins.mount_required', 'Mount a save before using this operation'));
+    return current;
+  };
+  const reset = () => {
+    mt = false; si = -1; cf = []; current = null; originals.clear();
+  };
+  const unmount = async () => {
+    if (mt) await unmountUploadedSave();
+    reset();
+  };
+  const read = async name => {
+    const save = requireSave();
+    if (!validName(name)) throw new Error(t('plugins.invalid_file', 'Invalid plugin filename'));
+    const response = await fetch('/api/plugins/read?' + pluginQuery(save, name), {
+      method: 'POST', headers: garlicHeaders, cache: 'no-store'
+    });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('application/octet-stream'))
+      throw new Error(t('plugins.unsupported', 'This editor cannot read this file.'));
+    return new Uint8Array(await response.arrayBuffer());
+  };
   try {
-    const execution = await GarlicPlugins.execute(plugin, bytes, {
-      download: async (filename, data) => dl(new Blob([data]), filename),
-      confirm: async text => showConfirmModal(esc(text)),
-      log: async text => log(text),
-      apply: async output => {
+    const execution = await GarlicPlugins.executeScript(plugin, {
+      listSaves: async () => {
+        const response = await fetch('/api/saves', {cache: 'no-store'});
+        const data = await response.json();
+        if (!response.ok || data.error) throw new Error(data.error || 'Cannot list saves');
+        S = data.saves || [];
+        return S.map((save, index) => ({index, path: save.path, title_id: save.title_id,
+          save_name: save.save_name, uid: save.uid, type: save.type,
+          usb: !!save.usb, backup: !!save.backup, mtime: save.mtime || 0}))
+          .filter(save => save.uid === curUid && !save.usb && !save.backup);
+      },
+      mounted: async () => current,
+      mount: async save => {
+        if (!save || (typeof save.path !== 'string' && !Number.isInteger(save.index)))
+          throw new Error('Invalid save selection');
+        const index = typeof save.path === 'string' ? S.findIndex(candidate => candidate.path === save.path) : save.index;
+        if (index < 0 || index >= S.length || S[index].uid !== curUid || S[index].usb || S[index].backup)
+          throw new Error('Save is not available for this profile');
+        if (mt) await unmount();
+        current = S[index];
+        try {
+          await mountBrw(index, new URLSearchParams({idx: index}));
+          si = index;
+          current = S[index];
+          originals.clear();
+          return current;
+        } catch (error) {
+          reset();
+          throw error;
+        }
+      },
+      files: async () => {
+        requireSave();
+        const response = await fetch('/api/files', {cache: 'no-store'});
+        const data = await response.json();
+        if (!response.ok || data.error || !Array.isArray(data.files)) throw new Error(data.error || 'Cannot list files');
+        cf = data.files;
+        return cf;
+      },
+      read,
+      write: async (name, output) => {
+        const save = requireSave();
+        if (!validName(name)) throw new Error(t('plugins.invalid_file', 'Invalid plugin filename'));
+        const previous = originals.has(name) ? originals.get(name) : await read(name);
         if (!await showConfirmModal(esc(t('plugins.confirm', 'Download a backup and replace {name}?', {name}))))
           throw new Error(t('transfer.cancelled_by_user', 'Cancelled by user'));
-        dl(new Blob([bytes]), name + '.bak');
-        const query = pluginQuery(target, name);
-        query.set('size', bytes.length);
+        if (!originals.has(name)) {
+          dl(new Blob([previous]), name + '.bak');
+          originals.set(name, previous);
+        }
+        const query = pluginQuery(save, name);
+        query.set('size', previous.length);
         bsy = true;
         try {
           const response = await fetch('/api/plugins/apply?' + query, {
-            method: 'POST', headers: garlicHeaders, body: new Blob([bytes, output])
+            method: 'POST', headers: garlicHeaders, body: new Blob([previous, output])
           });
           const result = await response.json();
           if (!response.ok || !result.ok) throw new Error(result.error || 'Save failed');
-          applied = true;
+          originals.set(name, output.slice());
+          writes++;
+          return true;
         } finally {
           bsy = false;
         }
       },
+      backup: async () => {
+        const save = requireSave();
+        const response = await fetch('/api/download', {cache: 'no-store'});
+        if (!response.ok) throw new Error('Backup download failed');
+        dl(await response.blob(), save.save_name + '.zip');
+        return true;
+      },
+      unmount,
+      download: async (name, data) => { dl(new Blob([data]), name); return true; },
+      confirm: async text => showConfirmModal(esc(text)),
+      prompt: async (text, value) => window.prompt(text, value),
+      log: async text => { log(text); return true; },
     });
-    applied = execution.applied;
-    message = applied ? t('editor.saved', 'Saved {name} ({size})', {name, size: fmtB(bytes.length)})
+    writes = execution.writes;
+    message = writes ? t('plugins.saved_count', 'Plugin applied {count} file change(s).', {count: writes})
       : t('plugins.finished', 'Plugin finished; no changes applied.');
   } catch (error) {
     message = error.message;
   } finally {
-    if (mt) {
-      try {
-        await unmountUploadedSave();
-      } catch (error) {
-        status.textContent = error.message;
-        return;
-      }
+    try {
+      if (mt) await unmount();
+      else reset();
+    } catch (error) {
+      pluginWriting = false;
+      status.textContent = error.message;
+      return;
     }
-    mt = false;
-    si = -1;
-    cf = [];
-    if (applied) await load();
+    pluginWriting = false;
+    if (writes) await load();
     back();
-    if (status.isConnected) status.textContent = message;
+    const finalStatus = $('pluginStatus');
+    if (finalStatus) finalStatus.textContent = message;
   }
 }
 

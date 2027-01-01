@@ -163,7 +163,7 @@ window.GARLIC_I18N['fr'] = {
     'plugins.stash': 'Réserve de la planque',
     'plugins.empty_wallets': 'Les deux portefeuilles sont vides. Cette sauvegarde ne contient aucune entrée d’argent liquide.',
     'plugins.cash': 'Argent liquide',
-    'plugins.install': 'Installer une extension JSON',
+    'plugins.install': 'Installer une extension JavaScript',
     'plugins.mounted': 'Sauvegarde montée',
     'plugins.local': 'Fichier local',
     'plugins.none': 'Aucune sauvegarde compatible pour ce profil.',
