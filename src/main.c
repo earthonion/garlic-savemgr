@@ -2963,6 +2963,25 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      return 0;
  }
 
+ static int jsav_upload_name(const char *name) {
+     const char *base = strrchr(name, '/');
+     base = base ? base + 1 : name;
+     if (!strcmp(base, "memory.dat")) return 1;
+     if (strlen(base) != 8 || memcmp(base, "SARC", 4)) return 0;
+     for (int i = 4; i < 8; i++) if (base[i] < '0' || base[i] > '9') return 0;
+     return 1;
+ }
+
+ static void jsav_upload_restore(const char *backup, const char *path, const char *title) {
+     struct stat info;
+     if (stat(backup, &info) == 0 && copy_file(backup, path) < 0)
+         logprintf("[GarlicMgr] Failed to restore the original JSAV after an upload error\n");
+     char error[256] = {0};
+     if (second_layer_pack_mount(g_mount_point, title, error, sizeof(error)) < 0)
+         logprintf("[GarlicMgr] Failed to restore encrypted JSAV metadata: %s\n", error);
+     unlink(backup);
+ }
+
  static int pack_mounted_layer(int sock, const char *title) {
      if (normalize_fresh_legacy_sfo() < 0) {
          http_json(sock,"{\"error\":\"Cannot update param.sfo for the resized save image\"}");
@@ -7982,8 +8001,38 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              *slash = 0; mkdir(filepath, 0777); chown(filepath,owner,0); *slash = '/'; slash++;
          }
 
+         char title[16], backup[MAX_PATH_LEN];
+         snprintf(backup, sizeof(backup), "/data/save_files/_jsav_upload_backup");
+         int jsav = mounted_title_id(title) == 0 && second_layer_handles_title(title) && jsav_upload_name(fname);
+         if (jsav) {
+             char sidecar[MAX_PATH_LEN];
+             snprintf(sidecar, sizeof(sidecar), "%s/chives.dat", g_mount_point);
+             struct stat sidecar_info;
+             if (stat(sidecar, &sidecar_info) < 0) {
+                 char error[256] = {0};
+                 if (second_layer_unpack_export(g_mount_point, title, error, sizeof(error)) < 0) {
+                     char escaped[512], json[768];
+                     chives_escape(error, escaped, sizeof(escaped));
+                     snprintf(json, sizeof(json), "{\"error\":\"Cannot prepare JSAV metadata: %s\"}", escaped);
+                     http_json(sock, json);
+                     return;
+                 }
+             }
+             struct stat original;
+             if (stat(filepath, &original) < 0 || !S_ISREG(original.st_mode)) {
+                 http_json(sock, "{\"error\":\"The mounted JSAV original is missing\"}");
+                 return;
+             }
+             if (copy_file(filepath, backup) < 0) {
+                 jsav_upload_restore(backup, filepath, title);
+                 http_json(sock, "{\"error\":\"Cannot back up the mounted JSAV original\"}");
+                 return;
+             }
+         }
+
          int fd = open(filepath, O_CREAT | O_WRONLY | O_TRUNC, 0777);
          if (fd < 0) {
+             if (jsav) jsav_upload_restore(backup, filepath, title);
              http_json(sock, "{\"error\":\"Cannot create file in mounted save\"}");
              return;
          }
@@ -8030,12 +8079,14 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  (long long)progress.actual_size,progress.last_write_offset,
                  progress.last_write_request,(long long)progress.last_write_result,
                  native_diag.kind,native_diag.line,native_diag.fresh ? "true" : "false",log_error);
-             unlink(filepath);
+             if (jsav) jsav_upload_restore(backup, filepath, title);
+             if (!jsav) unlink(filepath);
              http_json(sock,json); return;
          }
          if (chown(filepath,owner,0) < 0) {
              free(log_before.bytes);
-             unlink(filepath);
+             if (jsav) jsav_upload_restore(backup, filepath, title);
+             if (!jsav) unlink(filepath);
              http_json(sock,"{\"error\":\"Cannot assign save file ownership\"}"); return;
          }
          free(log_before.bytes);
@@ -8044,6 +8095,13 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                         fname,progress.sync_warning);
          logprintf("[GarlicMgr] %s: buffered upload complete, bytes=%zu writes=%zu block=%u\n",
                    fname,progress.written,progress.write_calls,GARLIC_UPLOAD_BLOCK);
+         if (jsav) {
+             if (pack_mounted_layer(sock, title) < 0) {
+                 jsav_upload_restore(backup, filepath, title);
+                 return;
+             }
+             unlink(backup);
+         }
 
          char json[1280], escaped_name[1024];
          chives_escape(fname,escaped_name,sizeof(escaped_name));

@@ -442,6 +442,37 @@ for (const outcome of ['failure', 'success']) {
   });
 }
 
+test('zeroed param.sfo imports through database regeneration instead of a corruption error', async ({ page }) => {
+  let finishCalls = 0, regenerated = false;
+  await openApp(page, {
+    '/api/import_encrypted': route => json(route, {
+      ok: true, sfo_zeroed: true, title_id: '', dir_name: '', main_title: '', match: true, exists: false,
+    }),
+    '/api/import_finish': route => {
+      finishCalls++;
+      return json(route, finishCalls === 1 ? {sfo_zeroed: true, db_found: true}
+        : {ok: true, title_id: 'PPSA12345', dir_name: 'DATA', main_title: 'Test Game', exists: false});
+    },
+    '/api/db_titles': route => json(route, {titles: [{tid: 'PPSA12345', dir: 'DATA', title: 'Test Game'}]}),
+    '/api/regen_sfo': (route, url) => {
+      expect(url.searchParams.get('title_id')).toBe('PPSA12345');
+      expect(url.searchParams.get('dir_name')).toBe('DATA');
+      regenerated = true;
+      return json(route, {ok: true});
+    },
+  });
+  await page.locator('nav .tab[data-tab="import"]').click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Browse File', exact: true }).click();
+  await (await chooser).setFiles({
+    name: 'sdimg_DATA', mimeType: 'application/octet-stream', buffer: Buffer.from([2, 0]),
+  });
+  await page.locator('.sfo-row').first().click();
+  await expect(page.locator('#log')).toContainText('Import complete: PPSA12345/DATA (new)');
+  expect(regenerated).toBe(true);
+  expect(finishCalls).toBe(2);
+});
+
 test('decrypted folder import passes SFO geometry into PFS creation', async ({ page }) => {
   let geometry = null;
   const uploads = [];
