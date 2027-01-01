@@ -45,7 +45,7 @@ A version 1 plugin can describe up to 64 fields. Definitions are limited to 32 K
 
 ### JavaScript plugins
 
-JavaScript plugins are standalone `.js` ES modules with no JSON wrapper. Use them to select and mount saves, inspect files, create backups, edit structured formats, replace files through SaveMgr, and unmount. **JavaScript plugins are executable code: install only plugins you trust.** Direct DOM, `fetch`, `XMLHttpRequest`, `WebSocket`, `importScripts` and worker shutdown are unavailable. All native operations go through SaveMgr.
+JavaScript plugins are standalone `.js` ES modules with no JSON wrapper. Use them to build custom editor forms, select and mount saves, inspect files, create backups, edit structured formats, replace files through SaveMgr, and unmount. **JavaScript plugins are executable code: install only plugins you trust.** Direct DOM, `fetch`, `XMLHttpRequest`, `WebSocket`, `importScripts` and worker shutdown are unavailable. All native operations go through SaveMgr.
 
 ```js
 export async function run(api) {

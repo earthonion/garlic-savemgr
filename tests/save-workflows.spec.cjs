@@ -1500,3 +1500,42 @@ test('JavaScript plugin API reads nested files and downloads a full backup witho
   await backupEvent;
   await expect.poll(() => unmounted).toBe(true);
 });
+
+
+test('JavaScript plugins build and read custom forms through the UI API', async ({ page }) => {
+  await openApp(page);
+  const plugin = {...executablePlugin, code: `export async function run(api) {
+    await api.ui.render([
+      {type: 'label', text: 'Player settings'},
+      {type: 'text', id: 'name', label: 'Name', value: 'Lucia'},
+      {type: 'number', id: 'cash', label: 'Cash', value: 100, min: 0, max: 1000},
+      {type: 'slider', id: 'level', label: 'Level', value: 1, min: 1, max: 10},
+      {type: 'checkbox', id: 'backup', label: 'Create backup', checked: true},
+      {type: 'radio', id: 'character', label: 'Character', options: ['Lucia', 'Jason'], value: 'Lucia'},
+      {type: 'select', id: 'mode', label: 'Mode', options: ['normal', 'advanced'], value: 'normal'},
+    ]);
+    const values = await api.ui.submit('Apply settings');
+    if (values.name !== 'Jason' || values.cash !== 250 || values.level !== 7 ||
+        values.backup !== false || values.character !== 'Jason' || values.mode !== 'advanced')
+      throw new Error('UI values were not collected');
+    await api.ui.setValues({name: 'Lucia'});
+    const updated = await api.ui.values();
+    if (updated.name !== 'Lucia') throw new Error('UI update failed');
+  }`};
+  await page.evaluate(value => localStorage.setItem('garlic_editors_v1', JSON.stringify([value])), plugin);
+  await page.locator('nav [data-tab="plugins"]').click();
+  await page.locator('#pluginList button').last().click();
+  await page.locator('#pluginRun').click();
+  await expect(page.locator('#pluginFields')).toContainText('Player settings');
+  await page.locator('#pluginFields input[type="text"]').fill('Jason');
+  await page.locator('#pluginFields input[type="number"]').fill('250');
+  await page.locator('#pluginFields input[type="range"]').evaluate(input => {
+    input.value = '7';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  });
+  await page.locator('#pluginFields input[type="checkbox"]').uncheck();
+  await page.locator('#pluginFields input[type="radio"][value="Jason"]').check();
+  await page.locator('#pluginFields select').selectOption('advanced');
+  await page.locator('#pluginSubmit').click();
+  await expect(page.locator('#pluginStatus')).toContainText('no changes applied');
+});

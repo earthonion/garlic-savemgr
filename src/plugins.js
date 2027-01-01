@@ -109,6 +109,13 @@ const GarlicPlugins = (() => {
         const output = await editor(input);
         await api.write(name, output === undefined ? input : output);
       };
+      api.ui = {
+        render: fields => call('ui.render', {fields}),
+        values: () => call('ui.values'),
+        setValues: values => call('ui.setValues', {values}),
+        submit: label => call('ui.submit', {label}),
+        clear: () => call('ui.clear'),
+      };
       (async () => {
         const url = URL.createObjectURL(new Blob([${JSON.stringify(definition.code)}], {type: 'text/javascript'}));
         let pluginModule;
@@ -174,7 +181,12 @@ const GarlicPlugins = (() => {
           } else if (type === 'log') {
             check(typeof payload.message === 'string' && payload.message.length <= 2000, 'Invalid log message');
             value = await host.log(payload.message);
-          } else fail('Unknown host operation');
+          } else if (type === 'ui.render') value = await host.ui.render(payload.fields);
+          else if (type === 'ui.values') value = await host.ui.values();
+          else if (type === 'ui.setValues') value = await host.ui.setValues(payload.values);
+          else if (type === 'ui.submit') value = await host.ui.submit(payload.label);
+          else if (type === 'ui.clear') value = await host.ui.clear();
+          else fail('Unknown host operation');
           worker.postMessage({kind: 'response', id, ok: true, value});
         } catch (error) {
           worker.postMessage({kind: 'response', id, ok: false, error: String(error && error.message || error)});

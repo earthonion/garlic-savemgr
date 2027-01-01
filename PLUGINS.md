@@ -154,6 +154,45 @@ Requests text input and returns a string, or `null` when the user cancels. Messa
 
 Writes a message of at most 2,000 characters to the SaveMgr log. Do not log keys, account IDs, raw records, or private save content.
 
+## Custom editor UI with `api.ui`
+
+Scripts can build an interactive editor without raw HTML or direct DOM access. SaveMgr creates and owns the controls; the plugin supplies declarative field descriptors and receives their values.
+
+```js
+await api.ui.render([
+  {type: 'label', text: 'Player settings'},
+  {type: 'text', id: 'name', label: 'Name', value: 'Lucia'},
+  {type: 'number', id: 'cash', label: 'Cash', value: 1000, min: 0, max: 999999, step: 1},
+  {type: 'slider', id: 'level', label: 'Level', value: 1, min: 1, max: 100, step: 1},
+  {type: 'checkbox', id: 'backup', label: 'Create a full-save backup', checked: true},
+  {type: 'radio', id: 'character', label: 'Character', options: ['Lucia', 'Jason'], value: 'Lucia'},
+  {type: 'select', id: 'mode', label: 'Mode', options: ['normal', 'advanced'], value: 'normal'},
+]);
+const values = await api.ui.submit('Review and apply');
+```
+
+Supported field types:
+
+- `label`: displays `text` (or `label`) and needs no ID.
+- `text`: a text input; returned as a string.
+- `number`: a numeric input supporting `min`, `max`, and `step`; returned as a number.
+- `slider`: a range input supporting `min`, `max`, and `step`; returned as a number.
+- `checkbox`: a checkbox; set `checked` and receive a boolean.
+- `radio`: a radio group; receive the selected option's string value.
+- `select`: a drop-down list; receive the selected option's string value.
+
+Every input field needs a unique `id` matching `[A-Za-z_][A-Za-z0-9_-]{0,63}`. A form can contain at most 32 fields. Radio groups and selects require 1–16 options. Options may be strings or `{value, label}` objects. Text is inserted with `textContent`, not interpreted as HTML.
+
+Use these methods to manage the form:
+
+- `await api.ui.render(fields)`: replaces the current form and hides the initial Run button.
+- `await api.ui.values()`: returns the current values as an object keyed by field ID.
+- `await api.ui.setValues(values)`: updates selected fields and validates their values.
+- `await api.ui.submit(label = 'Apply')`: displays a submit button and waits for the user. Resolves with the same value object as `values()`. A later submit call can be used for another review cycle.
+- `await api.ui.clear()`: removes the form and restores the initial Run button.
+
+Validate submitted values before using them. Do not use the UI API to conceal writes: `api.write()` still performs its own confirmation, backup, original-byte check, and native replacement.
+
 ## Runtime restrictions
 
 - Execution stops after 120 seconds.
@@ -197,7 +236,8 @@ Reparse generated output and verify every intended change and invariant before `
 `examples/gta_money.js` is a complete standalone plugin using this same public API. It demonstrates:
 
 - Filtering installed saves by title and slot.
-- Choosing a save with `api.prompt()`.
+- Choosing a save with a custom radio-group form.
+- Rendering numeric money fields and backup/download checkboxes with `api.ui`.
 - Mounting and reading a JSAV file.
 - Editing cash and dependent mirror values while preserving opaque sections.
 - Rebuilding offsets and enforcing the autosave size limit.

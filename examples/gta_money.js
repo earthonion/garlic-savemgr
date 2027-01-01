@@ -253,29 +253,40 @@ export async function run(api) {
 
   let selected = slots[0];
   if (slots.length > 1) {
-    const menu = slots.map((slot, i) => (i + 1) + ': ' + slot.label).join('\n');
-    const answer = await api.prompt('Choose a save:\n' + menu, '1');
-    if (answer === null) return;
-    const index = Number(answer) - 1;
+    await api.ui.render([
+      {type: 'label', text: 'Choose a GTA VI save'},
+      {type: 'radio', id: 'slot', label: 'Save slot', value: '0',
+        options: slots.map((slot, index) => ({value: String(index), label: slot.label}))},
+    ]);
+    const choice = await api.ui.submit('Continue');
+    const index = Number(choice.slot);
     if (!Number.isInteger(index) || !slots[index]) throw new Error('Invalid save selection');
     selected = slots[index];
+    await api.ui.clear();
   }
 
   await api.mount(selected.save);
   const bytes = await api.read(selected.file);
   const editor = cashEditor(bytes, selected.file === 'memory.dat');
   if (!editor.fields.length) throw new Error('No editable cash or stash was found');
-  const changes = [];
-  for (const field of editor.fields) {
-    const answer = await api.prompt(field.label + ' amount (0–' + field.max + ')', String(field.value));
-    if (answer === null) return;
-    const value = Number(answer);
-    if (!Number.isSafeInteger(value) || value < 0 || value > field.max) throw new Error('Invalid amount');
-    changes.push(value);
+  const form = [{type: 'label', text: selected.label + ' · ' + selected.file}];
+  for (const [index, field] of editor.fields.entries()) {
+    form.push({type: 'number', id: 'field-' + index, label: field.label,
+      value: field.value, min: 0, max: field.max, step: 1});
   }
+  form.push({type: 'checkbox', id: 'backup', label: 'Download a full-save backup', checked: true});
+  form.push({type: 'checkbox', id: 'download', label: 'Download the modified file', checked: true});
+  await api.ui.render(form);
+  const values = await api.ui.submit('Review and apply');
+  const changes = editor.fields.map((field, index) => {
+    const value = values['field-' + index];
+    if (!Number.isSafeInteger(value) || value < 0 || value > field.max) throw new Error('Invalid amount');
+    return value;
+  });
   const output = editor.edit(changes);
-  await api.backup();
-  await api.download(selected.file + '.modified', output);
+  if (values.backup) await api.backup();
+  if (values.download) await api.download(selected.file + '.modified', output);
+  await api.ui.clear();
   await api.write(selected.file, output);
   await api.unmount();
   await api.log('GTA VI cash updated for ' + selected.label);

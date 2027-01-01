@@ -1849,7 +1849,7 @@ function renderPlugins() {
       + (editors.indexOf(plugin) > 0 ? '<button class="plugin-secondary" id="pluginRemove">' + t('common.delete', 'Delete') + '</button>' : '')
       + '</div></header><p>' + t('plugins.script_help', 'This script can choose a save, mount it, download a backup, edit files, and unmount through SaveMgr.') + '</p>'
       + '<button class="btn grn" id="pluginRun">' + t('plugins.run', 'Run JavaScript plugin') + '</button>'
-      + '<p id="pluginStatus" role="status"></p>';
+      + '<p id="pluginStatus" role="status"></p><div id="pluginFields"></div>';
     $('pluginBrowse').onclick = () => {
       layout.classList.remove('has-editor');
       list.children[editors.indexOf(plugin)].focus();
@@ -2037,8 +2037,181 @@ async function runScriptPlugin(plugin, back) {
       throw new Error(t('plugins.unsupported', 'This editor cannot read this file.'));
     return new Uint8Array(await response.arrayBuffer());
   };
+  const ui = (() => {
+    let controls = new Map(), rejectSubmit = null;
+    const container = () => $('pluginFields');
+    const text = (value, limit = 2000) => {
+      if (typeof value !== 'string' || value.length > limit) throw new Error('Invalid UI text');
+      return value;
+    };
+    const options = value => {
+      if (!Array.isArray(value) || !value.length || value.length > 16) throw new Error('Invalid UI options');
+      const seen = new Set();
+      return value.map(option => {
+        const result = typeof option === 'string' ? {value: option, label: option} : option;
+        if (!result || typeof result.value !== 'string' || !result.value || result.value.length > 255 || seen.has(result.value))
+          throw new Error('Invalid UI option');
+        seen.add(result.value);
+        return {value: result.value, label: text(result.label ?? result.value)};
+      });
+    };
+    const read = () => Object.fromEntries([...controls].map(([id, control]) => {
+      if (control.type === 'checkbox') return [id, control.input.checked];
+      if (control.type === 'number' || control.type === 'slider') {
+        const value = control.input.valueAsNumber;
+        if (!Number.isFinite(value)) throw new Error('Invalid numeric UI value');
+        return [id, value];
+      }
+      if (control.type === 'radio') return [id, control.inputs.find(input => input.checked)?.value ?? control.value];
+      return [id, control.input.value];
+    }));
+    const render = async fields => {
+      if (!Array.isArray(fields) || fields.length > 32) throw new Error('Invalid UI definition');
+      if (rejectSubmit) rejectSubmit(new Error('UI was replaced'));
+      rejectSubmit = null;
+      controls = new Map();
+      const host = container();
+      if (!host) throw new Error('Plugin UI is unavailable');
+      host.replaceChildren();
+      $('pluginRun').hidden = true;
+      const ids = new Set();
+      for (const field of fields) {
+        if (!field || typeof field !== 'object' || typeof field.type !== 'string') throw new Error('Invalid UI field');
+        if (field.type === 'label') {
+          const caption = document.createElement('p');
+          caption.className = 'plugin-subtitle';
+          caption.textContent = text(field.text ?? field.label ?? '');
+          host.append(caption);
+          continue;
+        }
+        if (!['text', 'number', 'slider', 'checkbox', 'radio', 'select'].includes(field.type))
+          throw new Error('Unsupported UI field type');
+        if (typeof field.id !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/.test(field.id) || ids.has(field.id))
+          throw new Error('Invalid or duplicate UI field ID');
+        ids.add(field.id);
+        const caption = text(field.label ?? field.id);
+        const label = document.createElement('label');
+        label.className = 'plugin-field';
+        const title = document.createElement('strong');
+        title.textContent = caption;
+        label.append(title);
+        if (field.type === 'radio') {
+          const choices = options(field.options), inputs = [];
+          for (const choice of choices) {
+            const row = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'radio';
+            input.name = 'plugin-radio-' + field.id;
+            input.value = choice.value;
+            input.checked = choice.value === (field.value ?? choices[0].value);
+            row.append(input, document.createTextNode(' ' + choice.label));
+            label.append(row);
+            inputs.push(input);
+          }
+          controls.set(field.id, {type: field.type, inputs, value: choices[0].value, options: choices});
+          host.append(label);
+          continue;
+        }
+        if (field.type === 'select') {
+          const input = document.createElement('select'), choices = options(field.options);
+          for (const choice of choices) {
+            const option = document.createElement('option');
+            option.value = choice.value;
+            option.textContent = choice.label;
+            input.append(option);
+          }
+          input.value = field.value ?? choices[0].value;
+          label.append(input);
+          controls.set(field.id, {type: field.type, input, options: choices});
+          host.append(label);
+          continue;
+        }
+        const input = document.createElement('input');
+        input.type = field.type === 'text' ? 'text' : field.type === 'checkbox' ? 'checkbox' :
+          field.type === 'slider' ? 'range' : 'number';
+        if (field.type === 'checkbox') input.checked = field.checked === true;
+        else {
+          input.value = field.value ?? (field.type === 'text' ? '' : field.min ?? 0);
+          for (const key of ['min', 'max', 'step']) {
+            if (field[key] !== undefined) {
+              if (!Number.isFinite(field[key])) throw new Error('Invalid numeric UI setting');
+              input.setAttribute(key, String(field[key]));
+            }
+          }
+          if (field.type !== 'text' && !Number.isFinite(input.valueAsNumber)) throw new Error('Invalid numeric UI value');
+        }
+        if (field.type === 'text' && typeof input.value !== 'string') throw new Error('Invalid text UI value');
+        label.append(input);
+        let output = null;
+        if (field.type === 'slider') {
+          output = document.createElement('output');
+          output.textContent = input.value;
+          input.oninput = () => { output.textContent = input.value; };
+          label.append(output);
+        }
+        controls.set(field.id, {type: field.type, input, options: null});
+        host.append(label);
+      }
+      return true;
+    };
+    const values = async () => read();
+    const setValues = async values => {
+      if (!values || typeof values !== 'object') throw new Error('Invalid UI values');
+      for (const [id, value] of Object.entries(values)) {
+        const control = controls.get(id);
+        if (!control) throw new Error('Unknown UI field');
+        if (control.type === 'checkbox') control.input.checked = value === true;
+        else if (control.type === 'radio') {
+          if (!control.options.some(option => option.value === value)) throw new Error('Invalid UI selection');
+          control.inputs.forEach(input => { input.checked = input.value === value; });
+        } else if (control.type === 'select') {
+          if (!control.options.some(option => option.value === value)) throw new Error('Invalid UI selection');
+          control.input.value = value;
+        } else if (control.type === 'text') control.input.value = text(value);
+        else {
+          if (!Number.isFinite(value)) throw new Error('Invalid numeric UI value');
+          control.input.value = value;
+          control.input.dispatchEvent(new Event('input'));
+        }
+      }
+      return true;
+    };
+    const submit = async caption => new Promise((resolve, reject) => {
+      if (rejectSubmit) rejectSubmit(new Error('Submit was replaced'));
+      rejectSubmit = reject;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn grn';
+      button.id = 'pluginSubmit';
+      button.textContent = text(caption ?? 'Apply');
+      button.onclick = () => {
+        try {
+          const result = read();
+          rejectSubmit = null;
+          button.disabled = true;
+          resolve(result);
+        } catch (error) { reject(error); }
+      };
+      container().append(button);
+    });
+    const clear = async () => {
+      if (rejectSubmit) rejectSubmit(new Error('UI was cleared'));
+      rejectSubmit = null;
+      controls.clear();
+      container()?.replaceChildren();
+      $('pluginRun').hidden = false;
+      return true;
+    };
+    const cancel = () => {
+      if (rejectSubmit) rejectSubmit(new Error('Plugin finished'));
+      rejectSubmit = null;
+      controls.clear();
+    };
+    return {render, values, setValues, submit, clear, cancel};
+  })();
   try {
     const execution = await GarlicPlugins.executeScript(plugin, {
+      ui,
       listSaves: async () => {
         const response = await fetch('/api/saves', {cache: 'no-store'});
         const data = await response.json();
@@ -2123,6 +2296,7 @@ async function runScriptPlugin(plugin, back) {
   } catch (error) {
     message = error.message;
   } finally {
+    ui.cancel();
     try {
       if (mt) await unmount();
       else reset();
