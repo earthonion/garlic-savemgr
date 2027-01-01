@@ -9,7 +9,7 @@ Select a console from the results or enter its private IPv4 address. The app
 contacts port 8082 only after selection. If SaveMgr is unavailable, the app
 waits up to 45 seconds for it to respond. SaveMgr uses local HTTP.
 
-[Download the Android 2.0.3 APK](https://github.com/earthonion/garlic-savemgr/releases/tag/android-v2.0.3)
+[Download the Android 2.0.3 APK and PS5 ELF](https://github.com/earthonion/garlic-savemgr/releases/tag/v2.0.20)
 
 ## Features
 
