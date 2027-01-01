@@ -9,11 +9,12 @@ Select a console from the results or enter its private IPv4 address. The app
 contacts port 8082 only after selection. If SaveMgr is unavailable, the app
 waits up to 45 seconds for it to respond. SaveMgr uses local HTTP.
 
-[Download the Android 2.0.2 APK](https://github.com/earthonion/garlic-savemgr/releases/tag/android-v2.0.2)
+[Download the Android 2.0.3 APK](https://github.com/earthonion/garlic-savemgr/releases/tag/android-v2.0.3)
 
 ## Features
 
 - Choose a profile and filter saves by title, slot, platform and storage location.
+  Tap a game to expand its save slots. Search results show matching slots automatically.
 - Browse mounted files, add or replace files, and download encrypted images,
   decrypted ZIPs and individual files through Android's document picker.
 - Export a whole game, use the console's configured cloud destination, or copy

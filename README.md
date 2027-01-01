@@ -13,7 +13,7 @@ The interface follows your browser's language preferences. Choose a language und
 ## Android app
 
 [GarlicSaveMgr for Android](android/README.md) connects to a running SaveMgr
-instance on your PS5. Use the [Android release](https://github.com/earthonion/garlic-savemgr/releases/tag/android-v2.0.2)
+instance on your PS5. Use the [Android release](https://github.com/earthonion/garlic-savemgr/releases/tag/android-v2.0.3)
 to install the app on Android 10 or newer.
 
 ## Save editor plugins

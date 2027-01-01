@@ -20,6 +20,26 @@ data class Save(val index: Int, val title: String, val titleId: String, val name
 }
 data class Entry(val name: String, val size: Long)
 data class Library(val profiles: List<Profile>, val saves: List<Save>)
+
+internal data class GameGroup(val key: String, val saves: List<Save>) {
+    val game get() = saves.first()
+}
+
+internal fun Library.games(profileId: String, platform: String, source: String, search: String): List<GameGroup> {
+    val query = search.trim()
+    return saves.filter { save ->
+        save.user == profileId && (platform == "All" || save.platform == platform) &&
+            (source == "All" || save.source == source) &&
+            (save.title.contains(query, ignoreCase = true) ||
+                save.titleId.contains(query, ignoreCase = true) ||
+                save.name.contains(query, ignoreCase = true))
+    }.groupBy { save ->
+        // A missing title ID must never merge unrelated saves.
+        if (save.titleId.isBlank()) "slot:${save.index}" else "${save.platform}:${save.titleId}"
+    }.map { (key, slots) -> GameGroup(key, slots) }
+        .sortedWith(compareBy({ it.game.title.lowercase() }, { it.key }))
+}
+
 data class Document(val name: String, val size: Long, val read: () -> InputStream)
 data class OnlineSave(val id: String, val title: String, val titleId: String, val detail: String, val score: Int)
 data class OnlineList(val connected: Boolean, val entries: List<OnlineSave>, val more: Boolean, val info: String)
