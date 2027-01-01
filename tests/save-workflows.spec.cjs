@@ -755,7 +755,7 @@ test('title backup, export, dump and delete actions use the selected console use
     window.__titleUrls = [];
     window.__driveNames = [];
     window.__dlNames = [];
-    globalThis.dl = (blob, name) => { window.__dlNames.push(name); };
+    globalThis.dl = (_blob, name) => { window.__dlNames.push(name); };
     globalThis.googleDriveBackup = async (url, name) => {
       window.__titleUrls.push(url);
       window.__driveNames.push(name);
