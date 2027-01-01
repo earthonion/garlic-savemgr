@@ -195,6 +195,7 @@ window.GARLIC_I18N['ar'] = {
     'settings.description': 'تُحفظ الإعدادات في /data/garlic/cloud.json. تظهر كلمات المرور والمفاتيح المحفوظة على شكل ********.',
     'settings.destinations': 'وجهات النسخ الاحتياطي',
     'settings.destinations_help': 'تتلقى كل وجهة مفعّلة ملف ZIP. يمكن الرفع إلى Google Drive عبر المتصفح أو مباشرة من PS5.',
+    'settings.protocol': 'بروتوكول',
     'settings.enable_auto': 'النسخ عند إغلاق اللعبة المختارة',
     'settings.enable_cloud': 'تفعيل النسخ السحابي',
     'settings.ftp_target': 'FTP',

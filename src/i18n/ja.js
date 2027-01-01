@@ -195,6 +195,7 @@ window.GARLIC_I18N['ja'] = {
     'settings.description': '設定は /data/garlic/cloud.json に保存されます。保存済みのパスワードと鍵は ******** と表示されます。',
     'settings.destinations': 'バックアップ先',
     'settings.destinations_help': '有効な保存先ごとにZIPを作成します。Google DriveにはブラウザーまたはPS5から直接送信できます。',
+    'settings.protocol': 'プロトコル',
     'settings.enable_auto': '対象ゲームの終了後に自動でバックアップ',
     'settings.enable_cloud': 'クラウドバックアップを有効にする',
     'settings.ftp_target': 'FTP',

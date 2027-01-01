@@ -195,6 +195,7 @@ window.GARLIC_I18N['zh-TW'] = {
     'settings.description': '設定儲存在 /data/garlic/cloud.json。已儲存的密碼和金鑰會顯示為 ********。',
     'settings.destinations': '備份目的地',
     'settings.destinations_help': '每個已啟用的目的地都會收到 ZIP。Google Drive 可透過瀏覽器或由 PS5 直接上傳。',
+    'settings.protocol': '通訊協定',
     'settings.enable_auto': '關閉追蹤的遊戲後自動備份',
     'settings.enable_cloud': '啟用雲端備份',
     'settings.ftp_target': 'FTP',

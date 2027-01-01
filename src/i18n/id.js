@@ -195,6 +195,7 @@ window.GARLIC_I18N['id'] = {
     'settings.description': 'Pengaturan tersimpan di /data/garlic/cloud.json. Kata sandi dan kunci tersimpan ditampilkan sebagai ********.',
     'settings.destinations': 'Tujuan pencadangan',
     'settings.destinations_help': 'Setiap tujuan aktif menerima ZIP. Google Drive bisa mengunggah lewat browser atau langsung dari PS5.',
+    'settings.protocol': 'Protokol',
     'settings.enable_auto': 'Cadangkan setelah game yang dipantau ditutup',
     'settings.enable_cloud': 'Aktifkan cadangan awan',
     'settings.ftp_target': 'FTP',

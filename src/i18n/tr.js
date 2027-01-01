@@ -195,6 +195,7 @@ window.GARLIC_I18N['tr'] = {
     'settings.description': 'Ayarlar /data/garlic/cloud.json dosyasındadır. Kayıtlı parolalar ve anahtarlar ******** olarak görünür.',
     'settings.destinations': 'Yedekleme hedefleri',
     'settings.destinations_help': 'Her etkin hedef bir ZIP alır. Google Drive tarayıcıdan veya doğrudan PS5’ten yükleyebilir.',
+    'settings.protocol': 'Protokol',
     'settings.enable_auto': 'İzlenen oyun kapanınca yedekle',
     'settings.enable_cloud': 'Bulut yedeklemeyi etkinleştir',
     'settings.ftp_target': 'FTP',

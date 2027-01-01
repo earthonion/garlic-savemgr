@@ -195,6 +195,7 @@ window.GARLIC_I18N['pl'] = {
     'settings.description': 'Ustawienia w /data/garlic/cloud.json. Zapisane hasła i klucze są ukryte jako ********.',
     'settings.destinations': 'Miejsca kopii',
     'settings.destinations_help': 'Każde aktywne miejsce otrzymuje ZIP. Google Drive może przesyłać pliki przez przeglądarkę lub z PS5.',
+    'settings.protocol': 'Protokół',
     'settings.enable_auto': 'Utwórz kopię po zamknięciu obserwowanej gry',
     'settings.enable_cloud': 'Włącz kopie w chmurze',
     'settings.ftp_target': 'FTP',

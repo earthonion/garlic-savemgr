@@ -195,6 +195,7 @@ window.GARLIC_I18N['ru'] = {
     'settings.description': 'Настройки находятся в /data/garlic/cloud.json. Сохранённые пароли и ключи скрыты за ********.',
     'settings.destinations': 'Места хранения',
     'settings.destinations_help': 'Каждый выбранный сервис получает ZIP. Google Drive может загружать через браузер или прямо с PS5.',
+    'settings.protocol': 'Протокол',
     'settings.enable_auto': 'Копировать после закрытия выбранной игры',
     'settings.enable_cloud': 'Включить облачные копии',
     'settings.ftp_target': 'FTP',

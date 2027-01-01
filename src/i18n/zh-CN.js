@@ -222,6 +222,7 @@ window.GARLIC_I18N['zh-CN'] = {
     'settings.drive_target': 'Google Drive',
     'settings.direct_testing': '正在从 PS5 测试 Drive 直接访问...',
     'settings.destinations_help': '手动和自动整游戏备份会把同一个可恢复的加密 ZIP 写入所有已启用的目标，因此可以同时使用 FTP 和 Google Drive。浏览器辅助模式下由浏览器队列上传 Drive；直接模式下由 PS5 自行上传。',
+    'settings.protocol': '协议',
     'settings.mode': '模式',
     'settings.browser_assisted': '浏览器辅助',
     'settings.direct_ps5': 'PS5 直接上传（HTTPS）',

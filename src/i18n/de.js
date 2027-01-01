@@ -195,6 +195,7 @@ window.GARLIC_I18N['de'] = {
     'settings.description': 'Einstellungen in /data/garlic/cloud.json. Gespeicherte Passwörter und Schlüssel erscheinen als ********.',
     'settings.destinations': 'Sicherungsziele',
     'settings.destinations_help': 'Jedes aktive Ziel erhält eine ZIP-Datei. Google Drive lädt über den Browser oder direkt von der PS5 hoch.',
+    'settings.protocol': 'Protokoll',
     'settings.enable_auto': 'Beim Beenden des überwachten Spiels sichern',
     'settings.enable_cloud': 'Cloud-Sicherung aktivieren',
     'settings.ftp_target': 'FTP',

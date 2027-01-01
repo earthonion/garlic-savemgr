@@ -195,6 +195,7 @@ window.GARLIC_I18N['hi'] = {
     'settings.description': 'सेटिंग्स /data/garlic/cloud.json में हैं। सहेजे गए पासवर्ड और कुंजियाँ ******** के रूप में दिखती हैं।',
     'settings.destinations': 'बैकअप स्थान',
     'settings.destinations_help': 'हर सक्रिय स्थान पर एक ZIP भेजी जाती है। Google Drive पर ब्राउज़र या PS5 से सीधे अपलोड कर सकते हैं।',
+    'settings.protocol': 'प्रोटोकॉल',
     'settings.enable_auto': 'चुना गया गेम बंद होने पर बैकअप लें',
     'settings.enable_cloud': 'क्लाउड बैकअप चालू करें',
     'settings.ftp_target': 'FTP',

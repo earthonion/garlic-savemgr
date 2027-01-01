@@ -195,6 +195,7 @@ window.GARLIC_I18N['fr'] = {
     'settings.description': 'Paramètres dans /data/garlic/cloud.json. Les mots de passe et clés enregistrés sont masqués par ********.',
     'settings.destinations': 'Destinations',
     'settings.destinations_help': 'Chaque destination active reçoit un ZIP. Google Drive peut envoyer le fichier via le navigateur ou directement depuis la PS5.',
+    'settings.protocol': 'Protocole',
     'settings.enable_auto': 'Sauvegarder à la fermeture du jeu suivi',
     'settings.enable_cloud': 'Activer la sauvegarde en ligne',
     'settings.ftp_target': 'FTP',

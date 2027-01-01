@@ -1599,6 +1599,49 @@ test('SFTP settings save, test fingerprint display, and host-key reset', async (
   await expect(page.locator('#sftpFingerprint')).toHaveText('');
 });
 
+test('merged FTP/SFTP card switches protocol and saves one enabled target', async ({ page }) => {
+  let saved = null;
+  const cfg = {
+    enabled: true,
+    provider: 'ftp',
+    ftp: { host: 'ps5.local', port: 21, user: 'ps5', pass: '', remote_path: '/' },
+    sftp: { host: '', port: 22, user: '', pass: '', remote_path: '/' },
+    backup_targets: { ftp: { enabled: true }, sftp: { enabled: false }, local: { enabled: false }, usb: { enabled: false } },
+  };
+  await openApp(page, {
+    '/api/settings/cloud': async route => {
+      if (route.request().method() === 'POST') {
+        saved = route.request().postDataJSON();
+        return json(route, { ok: true });
+      }
+      return json(route, { config: cfg });
+    },
+  });
+  await page.evaluate(() => switchTab('settings'));
+  /* Legacy ftp-provider config opens the card on FTP; only the FTP body shows. */
+  await expect(page.locator('#setFtpSftpProto')).toHaveValue('ftp');
+  await expect(page.locator('#ftpProtoBody')).toBeVisible();
+  await expect(page.locator('#sftpProtoBody')).toBeHidden();
+
+  await page.selectOption('#setFtpSftpProto', 'sftp');
+  await expect(page.locator('#sftpProtoBody')).toBeVisible();
+  await expect(page.locator('#ftpProtoBody')).toBeHidden();
+
+  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await expect.poll(() => saved).not.toBeNull();
+  expect(saved.backup_targets.sftp.enabled).toBe(true);
+  expect(saved.backup_targets.ftp.enabled).toBe(false);
+
+  /* Unchecking the card hides both protocol bodies and disables both targets. */
+  await page.locator('#setTargetFtpSftp').uncheck();
+  await expect(page.locator('#ftpProtoBody')).toBeHidden();
+  await expect(page.locator('#sftpProtoBody')).toBeHidden();
+  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await expect.poll(() => saved).not.toBeNull();
+  expect(saved.backup_targets.ftp.enabled).toBe(false);
+  expect(saved.backup_targets.sftp.enabled).toBe(false);
+});
+
 test('SFTP progress labels and config errors are mapped', async ({ page }) => {
   await openApp(page, {
     '/api/cloud/test_sftp': route => json(route, {

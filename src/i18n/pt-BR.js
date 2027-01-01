@@ -195,6 +195,7 @@ window.GARLIC_I18N['pt-BR'] = {
     'settings.description': 'Configurações em /data/garlic/cloud.json. Senhas e chaves salvas aparecem como ********.',
     'settings.destinations': 'Destinos de backup',
     'settings.destinations_help': 'Cada destino ativo recebe um ZIP. O Google Drive pode enviar pelo navegador ou diretamente pelo PS5.',
+    'settings.protocol': 'Protocolo',
     'settings.enable_auto': 'Fazer backup ao fechar o jogo monitorado',
     'settings.enable_cloud': 'Ativar backup na nuvem',
     'settings.ftp_target': 'FTP',
