@@ -26,6 +26,7 @@
  #include <arpa/inet.h>
  #include <netdb.h>
  #include <sys/select.h>
+ #include <sys/syscall.h>
  #include <dlfcn.h>
  #include <pthread.h>
 
@@ -10737,6 +10738,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
 /* ── Main ───────────────────────────────────────────────────────── */
  int main(void) {
+     syscall(SYS_thr_set_name, -1, "garlic-savemgr.elf");
      /* Keep job IDs distinct across normal payload restarts as well. */
      struct timespec transfer_seed;
      if(clock_gettime(CLOCK_MONOTONIC,&transfer_seed)==0)
