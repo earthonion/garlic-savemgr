@@ -123,6 +123,8 @@ struct sftp_session {
     unsigned char session_id[32];
     char hostkey_alg[64];
     char fingerprint[128];
+    unsigned char cookie[16];
+    char server_banner[256];
 
     uint32_t local_chan;
     uint32_t remote_chan;
@@ -849,6 +851,9 @@ static int ssh_recv_pkt(sftp_session_t *s, const unsigned char **payload,
     return 0;
 }
 
+static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
+                     char *err, size_t err_sz);
+
 static int ssh_handle_transport_msg(sftp_session_t *s, const unsigned char *p,
                                     size_t len, char *err, size_t err_sz) {
     if (len == 0) return 0;
@@ -876,32 +881,44 @@ static int ssh_handle_transport_msg(sftp_session_t *s, const unsigned char *p,
         }
         return 1;
     }
+    if (msg == SSH_MSG_KEXINIT) return 3;
     return 0;
 }
 
 static int ssh_recv_app_pkt(sftp_session_t *s, const unsigned char **payload,
-                            size_t *payload_len, char *err, size_t err_sz) {
+                            size_t *payload_len, char *err, size_t err_sz,
+                            int kex_init_allowed) {
+
     for (;;) {
         if (ssh_recv_pkt(s, payload, payload_len, err, err_sz) < 0) return -1;
         int rc = ssh_handle_transport_msg(s, *payload, *payload_len, err, err_sz);
         if (rc < 0) return -1;
+        if (rc == 3) {
+            if (kex_init_allowed) return 0;
+            if (ssh_rekey(s, *payload, err, err_sz) < 0) return -1;
+            continue;
+        }
         if (rc == 0) return 0;
     }
 }
 
+
+
 /* ---- Handshake, auth, channel setup -------------------------------------- */
+
+static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
+                     char *err, size_t err_sz);
 
 static int ssh_kex(sftp_session_t *s, const char *server_banner,
                    const char *expect_fp, char *err, size_t err_sz) {
     unsigned char ic[512], is_buf[4096];
     size_t ic_len = 0, is_len = 0;
 
-    unsigned char cookie[16];
-    arc4random_buf(cookie, sizeof(cookie));
+    arc4random_buf(s->cookie, sizeof(s->cookie));
     sftp_w_t w;
     w_init(&w, ic, sizeof(ic));
     w_u8(&w, SSH_MSG_KEXINIT);
-    w_raw(&w, cookie, 16);
+    w_raw(&w, s->cookie, 16);
     w_cstr(&w, KEX_ALGS);
     w_cstr(&w, HOSTKEY_ALGS);
     w_cstr(&w, CIPHER_ALGS);
@@ -919,11 +936,12 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
         return -1;
     }
     ic_len = w.len;
+    snprintf(s->server_banner, sizeof(s->server_banner), "%s", server_banner);
     if (ssh_send_pkt(s, ic, ic_len, err, err_sz) < 0) return -1;
 
     const unsigned char *p;
     size_t plen;
-    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 1) < 0) return -1;
     if (plen < 17 || p[0] != SSH_MSG_KEXINIT) {
         set_err(err, err_sz, "Expected SSH_MSG_KEXINIT");
         return -1;
@@ -1001,7 +1019,7 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
         return -1;
     }
 
-    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) {
+    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) {
         sftp_wipe(priv_be, sizeof(priv_be));
         return -1;
     }
@@ -1032,7 +1050,7 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
     }
 
     unsigned char H[32];
-    sftp_exchange_hash(H, SSH_CLIENT_BANNER, server_banner,
+    sftp_exchange_hash(H, SSH_CLIENT_BANNER, s->server_banner,
                        ic, ic_len, is_buf, is_len,
                        k_s, k_s_len, q_c, 32, q_s, q_s_len,
                        k, 32);
@@ -1088,7 +1106,7 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
         sftp_wipe(k, sizeof(k));
         return -1;
     }
-    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) {
+    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) {
         sftp_wipe(k, sizeof(k));
         return -1;
     }
@@ -1135,6 +1153,208 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
     return 0;
 }
 
+/* Rekey: exchange KEXINIT + ECDH + NEWKEYS to derive fresh keys.
+ * session_id is already set from the initial KEX and is reused. */
+static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
+                     char *err, size_t err_sz) {
+    /* Send our KEXINIT. */
+    unsigned char ic[512];
+    sftp_w_t w;
+    w_init(&w, ic, sizeof(ic));
+    w_u8(&w, SSH_MSG_KEXINIT);
+    w_raw(&w, s->cookie, 16);
+    w_cstr(&w, KEX_ALGS);
+    w_cstr(&w, HOSTKEY_ALGS);
+    w_cstr(&w, CIPHER_ALGS);
+    w_cstr(&w, CIPHER_ALGS);
+    w_cstr(&w, MAC_ALGS);
+    w_cstr(&w, MAC_ALGS);
+    w_cstr(&w, COMP_ALGS);
+    w_cstr(&w, COMP_ALGS);
+    w_cstr(&w, "");
+    w_cstr(&w, "");
+    w_u8(&w, 0);
+    w_u32(&w, 0);
+    if (w.err) {
+        set_err(err, err_sz, "Failed to encode KEXINIT");
+        return -1;
+    }
+    if (ssh_send_pkt(s, ic, w.len, err, err_sz) < 0) return -1;
+
+    /* Read server KEXINIT (if not already provided by the caller). */
+    unsigned char is_buf[4096];
+    const unsigned char *p;
+    size_t plen;
+    if (server_kexinit) {
+        p = server_kexinit;
+        plen = 4096;
+    } else {
+        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 1) < 0) return -1;
+    }
+    if (plen < 17 || p[0] != SSH_MSG_KEXINIT) {
+        set_err(err, err_sz, "Expected SSH_MSG_KEXINIT");
+        return -1;
+    }
+    if (plen > sizeof(is_buf)) {
+        set_err(err, err_sz, "Server KEXINIT too large");
+        return -1;
+    }
+    memcpy(is_buf, p, plen);
+
+    /* Parse server algorithms. */
+    sftp_r_t r = { is_buf + 17, plen - 17, 0 };
+    char srv_kex[1024], srv_hk[512], srv_enc_c2s[512], srv_enc_s2c[512];
+    char srv_mac_c2s[512], srv_mac_s2c[512], srv_comp_c2s[256], srv_comp_s2c[256];
+    if (r_cstr(&r, srv_kex, sizeof(srv_kex)) < 0 ||
+        r_cstr(&r, srv_hk, sizeof(srv_hk)) < 0 ||
+        r_cstr(&r, srv_enc_c2s, sizeof(srv_enc_c2s)) < 0 ||
+        r_cstr(&r, srv_enc_s2c, sizeof(srv_enc_s2c)) < 0 ||
+        r_cstr(&r, srv_mac_c2s, sizeof(srv_mac_c2s)) < 0 ||
+        r_cstr(&r, srv_mac_s2c, sizeof(srv_mac_s2c)) < 0 ||
+        r_cstr(&r, srv_comp_c2s, sizeof(srv_comp_c2s)) < 0 ||
+        r_cstr(&r, srv_comp_s2c, sizeof(srv_comp_s2c)) < 0) {
+        set_err(err, err_sz, "Malformed server KEXINIT");
+        return -1;
+    }
+    char hk[64], enc_c2s[64], enc_s2c[64], mac_c2s[64], mac_s2c[64], comp[32];
+    if (!sftp_pick_algo(HOSTKEY_ALGS, srv_hk, hk, sizeof(hk)) ||
+        !sftp_pick_algo(CIPHER_ALGS, srv_enc_c2s, enc_c2s, sizeof(enc_c2s)) ||
+        !sftp_pick_algo(CIPHER_ALGS, srv_enc_s2c, enc_s2c, sizeof(enc_s2c)) ||
+        !sftp_pick_algo(MAC_ALGS, srv_mac_c2s, mac_c2s, sizeof(mac_c2s)) ||
+        !sftp_pick_algo(MAC_ALGS, srv_mac_s2c, mac_s2c, sizeof(mac_s2c)) ||
+        !sftp_pick_algo(COMP_ALGS, srv_comp_c2s, comp, sizeof(comp))) {
+        set_err(err, err_sz, "No common algorithms for rekey");
+        return -1;
+    }
+
+    /* X25519 exchange. */
+    unsigned char priv_le[32], priv_be[32], q_c[32];
+    arc4random_buf(priv_le, sizeof(priv_le));
+    priv_le[0] &= 248;
+    priv_le[31] &= 127;
+    priv_le[31] |= 64;
+    for (int i = 0; i < 32; i++) priv_be[i] = priv_le[31 - i];
+    sftp_wipe(priv_le, sizeof(priv_le));
+    if (sftp_x25519_public(q_c, priv_be) != 32) {
+        sftp_wipe(priv_be, sizeof(priv_be));
+        set_err(err, err_sz, "X25519 public key generation failed");
+        return -1;
+    }
+
+    unsigned char kex_init[64];
+    w_init(&w, kex_init, sizeof(kex_init));
+    w_u8(&w, SSH_MSG_KEX_ECDH_INIT);
+    w_str(&w, q_c, 32);
+    if (ssh_send_pkt(s, kex_init, w.len, err, err_sz) < 0) {
+        sftp_wipe(priv_be, sizeof(priv_be));
+        return -1;
+    }
+    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) {
+        sftp_wipe(priv_be, sizeof(priv_be));
+        return -1;
+    }
+    if (plen < 1 || p[0] != SSH_MSG_KEX_ECDH_REPLY) {
+        sftp_wipe(priv_be, sizeof(priv_be));
+        set_err(err, err_sz, "Expected SSH_MSG_KEX_ECDH_REPLY");
+        return -1;
+    }
+
+    sftp_r_t kr = { p + 1, plen - 1, 0 };
+    const unsigned char *k_s, *q_s, *sig_outer;
+    uint32_t k_s_len, q_s_len, sig_outer_len;
+    if (r_str(&kr, &k_s, &k_s_len) < 0 ||
+        r_str(&kr, &q_s, &q_s_len) < 0 ||
+        r_str(&kr, &sig_outer, &sig_outer_len) < 0 ||
+        kr.off != kr.len) {
+        sftp_wipe(priv_be, sizeof(priv_be));
+        set_err(err, err_sz, "Malformed KEX_ECDH_REPLY");
+        return -1;
+    }
+
+    unsigned char k[32];
+    int k_len = sftp_x25519_shared(k, q_s, q_s_len, priv_be);
+    sftp_wipe(priv_be, sizeof(priv_be));
+    if (k_len != 32) {
+        set_err(err, err_sz, "Invalid server X25519 public key");
+        return -1;
+    }
+
+    unsigned char H[32];
+    sftp_exchange_hash(H, SSH_CLIENT_BANNER, s->server_banner,
+                       ic, w.len, is_buf, plen,
+                       k_s, k_s_len, q_c, 32, q_s, q_s_len,
+                       k, 32);
+
+    sftp_r_t sr = { sig_outer, sig_outer_len, 0 };
+    char sig_alg[64];
+    const unsigned char *sig_inner;
+    uint32_t sig_inner_len;
+    if (r_cstr(&sr, sig_alg, sizeof(sig_alg)) < 0 ||
+        r_str(&sr, &sig_inner, &sig_inner_len) < 0 ||
+        sr.off != sr.len) {
+        sftp_wipe(k, sizeof(k));
+        set_err(err, err_sz, "Malformed host-key signature envelope");
+        return -1;
+    }
+    if (strcmp(sig_alg, hk) != 0) {
+        sftp_wipe(k, sizeof(k));
+        set_err(err, err_sz, "Host-key signature algorithm mismatch");
+        return -1;
+    }
+    if (!sftp_verify_host_key(k_s, k_s_len, sig_alg, H, sig_inner, sig_inner_len,
+                              s->hostkey_alg, sizeof(s->hostkey_alg), err, err_sz)) {
+        sftp_wipe(k, sizeof(k));
+        return -1;
+    }
+
+    /* Exchange NEWKEYS. */
+    unsigned char nk = SSH_MSG_NEWKEYS;
+    if (ssh_send_pkt(s, &nk, 1, err, err_sz) < 0) {
+        sftp_wipe(k, sizeof(k));
+        return -1;
+    }
+    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) {
+        sftp_wipe(k, sizeof(k));
+        return -1;
+    }
+    if (plen != 1 || p[0] != SSH_MSG_NEWKEYS) {
+        sftp_wipe(k, sizeof(k));
+        set_err(err, err_sz, "Expected SSH_MSG_NEWKEYS");
+        return -1;
+    }
+
+    /* Derive fresh keys. */
+    unsigned char iv_c2s[16], iv_s2c[16], key_c2s[32], key_s2c[32], mkey_c2s[32], mkey_s2c[32];
+    size_t kc_len = cipher_key_len(enc_c2s);
+    size_t ks_len = cipher_key_len(enc_s2c);
+    if (sftp_derive_hash(k, 32, H, 'A', iv_c2s, 16) < 0 ||
+        sftp_derive_hash(k, 32, H, 'B', iv_s2c, 16) < 0 ||
+        sftp_derive_hash(k, 32, H, 'C', key_c2s, kc_len) < 0 ||
+        sftp_derive_hash(k, 32, H, 'D', key_s2c, ks_len) < 0 ||
+        sftp_derive_hash(k, 32, H, 'E', mkey_c2s, 32) < 0 ||
+        sftp_derive_hash(k, 32, H, 'F', mkey_s2c, 32) < 0) {
+        sftp_wipe(k, sizeof(k));
+        set_err(err, err_sz, "SSH key derivation failed");
+        return -1;
+    }
+    sftp_wipe(k, sizeof(k));
+
+    memcpy(s->ctr_c2s, iv_c2s, 16);
+    memcpy(s->ctr_s2c, iv_s2c, 16);
+    br_aes_ct_ctr_init(&s->aes_c2s, key_c2s, kc_len);
+    br_aes_ct_ctr_init(&s->aes_s2c, key_s2c, ks_len);
+    br_hmac_key_init(&s->mac_c2s, &br_sha256_vtable, mkey_c2s, 32);
+    br_hmac_key_init(&s->mac_s2c, &br_sha256_vtable, mkey_s2c, 32);
+
+    sftp_wipe(iv_c2s, sizeof(iv_c2s));
+    sftp_wipe(iv_s2c, sizeof(iv_s2c));
+    sftp_wipe(key_c2s, sizeof(key_c2s));
+    sftp_wipe(key_s2c, sizeof(key_s2c));
+    sftp_wipe(mkey_c2s, sizeof(mkey_c2s));
+    sftp_wipe(mkey_s2c, sizeof(mkey_s2c));
+    return 0;
+}
+
 /* Read a comma-separated SSH name-list (e.g. "publickey,password") into out.
  * Returns 1 when a non-empty list was read. */
 static int ssh_read_methods(const unsigned char *p, size_t plen, char *out, size_t out_sz) {
@@ -1155,7 +1375,7 @@ static int ssh_auth(sftp_session_t *s, const char *user, const char *pass,
 
     const unsigned char *p;
     size_t plen;
-    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) return -1;
     if (plen < 1 || p[0] != SSH_MSG_SERVICE_ACCEPT) {
         set_err(err, err_sz, "ssh-userauth service rejected");
         return -1;
@@ -1175,7 +1395,7 @@ static int ssh_auth(sftp_session_t *s, const char *user, const char *pass,
     char methods[256] = {0};
     int have_list = 0;
     for (;;) {
-        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) return -1;
         if (plen < 1) {
             set_err(err, err_sz, "Empty auth response");
             return -1;
@@ -1240,7 +1460,7 @@ static int ssh_auth(sftp_session_t *s, const char *user, const char *pass,
 
     int rc = -1;
     for (;;) {
-        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) goto out;
+        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) goto out;
         if (plen < 1) {
             set_err(err, err_sz, "Empty auth response");
             goto out;
@@ -1317,7 +1537,7 @@ static int ssh_open_sftp_channel(sftp_session_t *s, char *err, size_t err_sz) {
     const unsigned char *p = NULL;
     size_t plen = 0;
     for (;;) {
-        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) return -1;
         if (plen < 1) continue;
         if (p[0] == SSH_MSG_CHANNEL_OPEN_CONF) break;
         if (p[0] == SSH_MSG_CHANNEL_OPEN_FAIL) {
@@ -1358,7 +1578,7 @@ static int ssh_open_sftp_channel(sftp_session_t *s, char *err, size_t err_sz) {
     if (ssh_send_pkt(s, buf, w.len, err, err_sz) < 0) return -1;
 
     for (;;) {
-        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+        if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) return -1;
         if (plen < 1) continue;
         if (p[0] == SSH_MSG_CHANNEL_WINDOW_ADJUST && plen >= 9) {
             s->remote_window += rd32(p + 5);
@@ -1412,7 +1632,7 @@ static int chan_buf_append(sftp_session_t *s, const unsigned char *data, size_t 
 static int chan_pump(sftp_session_t *s, char *err, size_t err_sz) {
     const unsigned char *p;
     size_t plen;
-    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz) < 0) return -1;
+    if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 0) < 0) return -1;
     if (plen < 1) return 0;
 
     uint8_t msg = p[0];

@@ -11,7 +11,8 @@
  *    hmac-sha2-256-etm@openssh.com MACs; ecdsa-sha2-nistp256 / rsa-sha2-256 /
  *    rsa-sha2-512 / ssh-rsa (RFC 4253 SHA-1) host keys, checked against a
  *    caller-persisted fingerprint (TOFU) obtained from sftp_fingerprint.
- *  - No rekey: one key exchange per session.
+ *  - Rekey: KEXINIT re-exchange is supported and triggered automatically by
+ *    the server (OpenSSH rekeys after ~1 GiB or time limits).
  *  - All functions return 0 on success and -1 on failure, filling err.
  */
 #ifndef GARLIC_SFTP_H
