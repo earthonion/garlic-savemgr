@@ -1,0 +1,11 @@
+{
+  "titleId": "GRLC10001",
+  "applicationCategoryType": 65536,
+  "deeplinkUri": "http://localhost:8082/",
+  "localizedParameters": {
+    "defaultLanguage": "en-US",
+    "en-US": {
+      "titleName": "Garlic SaveMgr"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Garlic SaveMgr local REST API
 
-This document describes the HTTP API exposed by Garlic SaveMgr 2.0.21 on the PS5. It is generated from the handlers in `src/main.c` and `src/CMP/lifecycle.c`. Update it when those handlers change.
+This document describes the HTTP API exposed by Garlic SaveMgr 2.0.22 on the PS5. It is generated from the handlers in `src/main.c` and `src/CMP/lifecycle.c`. Update it when those handlers change.
 
 For the JavaScript plugin authoring API, see [PLUGINS.md](PLUGINS.md). For the standalone GTA example, see `examples/gta_money.js`.
 
@@ -285,6 +285,15 @@ Supported actions:
 - `download?id=<backup-id>`: download a backup.
 
 Prefix an action with `db` to use the Save DB variant where supported. `uid` selects the console profile. Device proofs are stored locally and are not returned by the API.
+
+## Homescreen shortcut
+
+| Endpoint | Method | Description |
+| --- | --- | --- |
+| `/api/homescreen/install?mode=webkit` | POST | Install the Garlic SaveMgr WebKit shortcut with title ID `GRLC10001` and destination `http://localhost:8082/`. Requires the local-only headers. |
+| `/api/homescreen/install?mode=fullscreen` | POST | Rejected because SaveMgr uses HTTP on localhost and fullscreen web apps require HTTPS. Use WebKit mode instead. |
+
+Installation runs only on an explicit request from the SaveMgr Settings page. It replaces an existing shortcut with the same Garlic title ID and returns `{"ok":true}` after native app registration succeeds. The default mode is `webkit`; fullscreen and other unsupported mode values are rejected.
 
 ## Instance and shutdown
 

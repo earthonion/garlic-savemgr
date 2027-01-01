@@ -692,6 +692,32 @@ test('browser Drive access uses saved OAuth values after the form is masked', as
   await expect(page.locator('#log')).toContainText('Drive auth can access folder: Test folder');
 });
 
+test('homescreen shortcut installs only after the settings button is clicked', async ({page}) => {
+  const requests = [];
+  await openApp(page, {
+    '/api/settings/cloud': route => json(route, {config: {ftp: {}, google_drive: {}}}),
+    '/api/homescreen/install': route => {
+      requests.push({
+        method: route.request().method(),
+        local: route.request().headers()['x-garlic-local'],
+        mode: new URL(route.request().url()).searchParams.get('mode'),
+      });
+      return json(route, {ok: true, message: 'Homescreen shortcut installed'});
+    },
+  });
+  await page.locator('nav .tab[data-tab="settings"]').click();
+  const button = page.locator('#installHomescreen');
+  await expect(button).toBeVisible();
+  await expect(page.locator('#homescreenMode')).toHaveValue('webkit');
+  await expect(page.locator('#homescreenMode option[value="fullscreen"]')).toBeDisabled();
+  expect(requests).toEqual([]);
+  await button.click();
+  await expect(page.locator('#homescreenStatus')).toHaveText('Homescreen shortcut installed');
+  expect(requests).toEqual([
+    {method: 'POST', local: '1', mode: 'webkit'},
+  ]);
+});
+
 test('automatic-backup format defaults to encrypted and survives save', async ({ page }) => {
   const config = {
     enabled: false,
@@ -1209,7 +1235,7 @@ for (const width of [390, 1366]) {
     });
     const dialog = page.locator('#shutdownDialog');
     const open = async () => {
-      if (width < 1221) await page.locator('.hamburger').click();
+      if (width < 1440) await page.locator('.hamburger').click();
       await page.locator('.shut:visible').click();
       await expect(dialog).toBeVisible();
       await expect(page.locator('#shutdownDismiss')).toBeFocused();

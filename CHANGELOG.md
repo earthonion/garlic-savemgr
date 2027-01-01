@@ -1,0 +1,32 @@
+# Changelog
+
+## GarlicSaveMgr 2.0.22 — TV Mode, USB Export & Homescreen Shortcut
+
+### New
+- Automatic TV mode when opened in a PS5 browser.
+- TV layout with sidebar navigation, readable text and clear selection highlights.
+- D-pad navigation between controls.
+- PS5 X-button mouse clicks activate the highlighted control.
+- Moving the pointer restores normal point-and-click navigation.
+- New Export tab for backing up all or selected titles to USB.
+- PS4/PS5 selection, USB destination picker, progress and failure reporting.
+- Each selected title exports all its save slots while keeping console saves intact.
+- Settings-only homescreen shortcut installer with a Garlic icon and background, opening SaveMgr at `http://localhost:8082/`.
+- Local-UI authorization checks for shortcut installation, with WebKit as the default launch mode.
+
+### Improved
+- TV mode prioritizes Save DB, USB import, USB backup and cloud restore.
+- Replaced the TV Import screen’s file-upload controls with USB and cloud options.
+- Reduced oversized controls and simplified the save list.
+- Improved timestamp readability and layouts at 1080p and 720p.
+- Added controller instructions and automatic scrolling to focused controls.
+
+### Fixed
+- Save DB’s origin check now accepts localhost on loopback connections, alongside the console’s IP address.
+- Prevented duplicate X-button activation.
+- Partial USB export failures are reported instead of appearing fully successful.
+- Prevented the new Export tab and localized labels from overflowing desktop navigation.
+- Fullscreen web apps require HTTPS, so the unavailable fullscreen option is disabled and rejected with guidance instead of installing a broken HTTP shortcut.
+
+### Status
+Source changes are complete. Browser and mocked USB tests passed. The release build was loaded successfully on a physical PS5, and WebKit shortcut installation and API validation were verified.

@@ -1,5 +1,5 @@
 PS5_PAYLOAD_SDK ?= /opt/ps5-payload-sdk
-VERSION ?= 2.0.21
+VERSION ?= 2.0.22
 
 PS5_CC := $(PS5_PAYLOAD_SDK)/bin/prospero-clang
 PS5_INCDIR := $(PS5_PAYLOAD_SDK)/target/include
@@ -8,8 +8,9 @@ PS5_LIBDIR := $(PS5_PAYLOAD_SDK)/target/lib
 CFLAGS := -DGARLIC_VERSION=\"$(VERSION)\" -O2 -Wall -D_BSD_SOURCE -std=gnu11 -Isrc -Ithird_party/bearssl/inc -I$(PS5_INCDIR)
 SQLITE_FLAGS := -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_WAL -w
 LDFLAGS := -L$(PS5_LIBDIR)
-LIBS := -lkernel_sys -lkernel -lSceSystemService -lSceUserService -lSceFsInternalForVsh -lSceRegMgr -lSceNet
+LIBS := -lkernel_sys -lkernel -lSceSystemService -lSceUserService -lSceFsInternalForVsh -lSceRegMgr -lSceNet -lSceIpmi -lSceAppInstUtil
 BRAND_FILES := src/branding/fira.woff2 src/branding/favicon.svg
+HOMESCREEN_FILES := src/homescreen/param.json src/homescreen/param-fullscreen.json src/homescreen/icon0.png src/homescreen/pic0.png src/homescreen/pic1.png
 MARKDOWN_JS := third_party/markdown-it/markdown-it-15.2.1.min.js
 I18N_FILES := $(wildcard src/i18n/*.js)
 CMP_SRCS := $(wildcard src/CMP/*.c)
@@ -66,11 +67,18 @@ $(BEARSSL_LIB): $(BEARSSL_DIR)/inc/bearssl.h $(BEARSSL_OBJS)
 	@$(PS5_AR) rcs $@ $(BEARSSL_OBJS)
 	@echo "AR $@"
 
-garlic-savemgr.elf: src/main.c src/garlicsaves.c src/gdrive_direct.c src/garlicsaves.h src/garlicsaves_trust_anchors.h src/gdrive_direct.h src/gdrive_trust_anchors.h src/sfo_account.h src/file_copy.h src/plugin_write.h src/backup_retention.h src/json_escape.h src/json_file_list.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS) $(BEARSSL_LIB)
-	$(PS5_CC) $(CFLAGS) $(LDFLAGS) -o $@ src/main.c src/garlicsaves.c src/gdrive_direct.c src/miniz_tinfl.o src/sqlite3.o $(CMP_SRCS) $(BEARSSL_LIB) $(LIBS)
+src/homescreen_assets.h: $(HOMESCREEN_FILES) Makefile
+	xxd -i -n homescreen_param_json src/homescreen/param.json > $@
+	xxd -i -n homescreen_param_fullscreen_json src/homescreen/param-fullscreen.json >> $@
+	xxd -i -n homescreen_icon0_png src/homescreen/icon0.png >> $@
+	xxd -i -n homescreen_pic0_png src/homescreen/pic0.png >> $@
+	xxd -i -n homescreen_pic1_png src/homescreen/pic1.png >> $@
+
+garlic-savemgr.elf: src/main.c src/garlicsaves.c src/gdrive_direct.c src/homescreen_shortcut.c src/homescreen_shortcut.h src/homescreen_assets.h src/garlicsaves.h src/garlicsaves_trust_anchors.h src/gdrive_direct.h src/gdrive_trust_anchors.h src/sfo_account.h src/file_copy.h src/plugin_write.h src/backup_retention.h src/json_escape.h src/json_file_list.h src/ui.h src/sqlite3.o src/miniz_tinfl.o $(CMP_SRCS) $(BEARSSL_LIB)
+	$(PS5_CC) $(CFLAGS) $(LDFLAGS) -o $@ src/main.c src/garlicsaves.c src/gdrive_direct.c src/homescreen_shortcut.c src/miniz_tinfl.o src/sqlite3.o $(CMP_SRCS) $(BEARSSL_LIB) $(LIBS)
 
 clean:
-	rm -f garlic-savemgr.elf src/ui.h src/sqlite3.o src/miniz_tinfl.o src/_ui_tmp.html
+	rm -f garlic-savemgr.elf src/ui.h src/homescreen_assets.h src/sqlite3.o src/miniz_tinfl.o src/_ui_tmp.html
 	rm -rf build/bearssl $(BEARSSL_LIB)
 
 ui-preview: src/ui.html src/plugins.js examples/gta_money.js $(BRAND_FILES) $(MARKDOWN_JS) src/i18n $(I18N_FILES)

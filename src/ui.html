@@ -4,6 +4,134 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>GarlicSaveMgr</title>
+  <script>
+    // Match the console marker, not a particular firmware or WebKit version.
+    // Presentation only: this must never be used for authorization.
+    if (/\bPlayStation\s+5\b/i.test(navigator.userAgent || '')) {
+      document.documentElement.classList.add('tv-mode');
+      document.addEventListener('DOMContentLoaded', function () {
+        var selector = 'button, a[href], input, select, textarea, summary, [tabindex], [onclick]';
+        var lastAction = 0;
+        var lastPadAction = -Infinity;
+        var directionalTarget = null;
+        function visible(el) {
+          var style = getComputedStyle(el);
+          return el.getClientRects().length && style.visibility !== 'hidden' &&
+            !el.closest('[hidden], [inert], [aria-hidden="true"]');
+        }
+        function controls() {
+          var dialogs = Array.from(document.querySelectorAll('.modal-bg, [role="dialog"], dialog[open]')).filter(visible);
+          var scope = dialogs.length ? dialogs[dialogs.length - 1] : document;
+          return Array.from(scope.querySelectorAll(selector)).filter(function (el) {
+            if (!visible(el) || el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true' ||
+                el.getAttribute('tabindex') === '-1') return false;
+            // Some existing menus use clickable divs. Make them keyboard reachable too.
+            if (!el.matches('button, a[href], input, select, textarea, summary, [tabindex]')) {
+              if (el.querySelector(selector)) return false;
+              el.tabIndex = 0;
+            }
+            return true;
+          });
+        }
+        function focus(el) {
+          if (!el) return;
+          el.focus({preventScroll: true});
+          el.scrollIntoView({block: 'nearest', inline: 'nearest'});
+          directionalTarget = el;
+        }
+        function move(key) {
+          var list = controls(), current = document.activeElement;
+          if (list.indexOf(current) < 0) { focus(list[0]); return; }
+          var r = current.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+          var horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+          var positive = key === 'ArrowRight' || key === 'ArrowDown';
+          var best = null, score = Infinity;
+          list.forEach(function (el) {
+            if (el === current) return;
+            var b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - x, dy = b.top + b.height / 2 - y;
+            var forward = (horizontal ? dx : dy) * (positive ? 1 : -1);
+            if (forward <= 1) return;
+            var sideways = Math.abs(horizontal ? dy : dx);
+            var distance = forward + sideways * 3;
+            if (distance < score) { best = el; score = distance; }
+          });
+          focus(best);
+        }
+        function editing(el) {
+          return el && (el.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"])') || el.isContentEditable);
+        }
+        // PS5 Cross arrives as a browser mouse click, at the pointer position.
+        // After D-pad navigation it must activate the highlighted control instead.
+        // Moving the pointer restores ordinary point-and-click behavior.
+        document.addEventListener('mousemove', function (event) {
+          if (event.isTrusted && (event.movementX || event.movementY)) directionalTarget = null;
+        }, true);
+        document.addEventListener('touchstart', function () { directionalTarget = null; }, true);
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Tab') directionalTarget = null;
+        }, true);
+        document.addEventListener('mousedown', function (event) {
+          if (event.isTrusted && event.button === 0 && directionalTarget &&
+              !directionalTarget.contains(event.target)) event.preventDefault();
+        }, true);
+        document.addEventListener('click', function (event) {
+          if (!event.isTrusted || event.button !== 0 || !directionalTarget) return;
+          var target = directionalTarget;
+          if (controls().indexOf(target) < 0) {
+            event.preventDefault(); event.stopImmediatePropagation(); directionalTarget = null; return;
+          }
+          if (target.contains(event.target)) return; // Let the original click fire once.
+          event.preventDefault(); event.stopImmediatePropagation();
+          target.focus({preventScroll: true});
+          target.click();
+        }, true);
+        document.addEventListener('keydown', function (event) {
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+          if ((event.key === 'Enter' || /^Arrow(Up|Down|Left|Right)$/.test(event.key)) && performance.now() - lastPadAction < 100) {
+            event.preventDefault(); return;
+          }
+          if (/^Arrow(Up|Down|Left|Right)$/.test(event.key) && !editing(event.target)) {
+            event.preventDefault(); lastAction = performance.now(); move(event.key);
+          } else if (event.key === 'Enter' && !editing(event.target)) {
+            lastAction = performance.now();
+            // Native buttons/links already activate with Enter. Never double-click them.
+            if (event.repeat) event.preventDefault();
+            else if (event.target.matches('[onclick]:not(button):not(a), input[type="checkbox"], input[type="radio"]')) {
+              event.preventDefault(); event.target.click();
+            }
+          }
+        });
+        // Poll only D-pad (12..15). Cross is handled by the native click above.
+        // Keyboard events remain the fallback for console browsers that hide Gamepad API.
+        var previous = {}, timer = null;
+        function poll() {
+          if (document.hidden) { previous = {}; return; }
+          var pads;
+          try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (_) { return; }
+          for (var i = 0; i < pads.length; i++) {
+            var pad = pads[i];
+            if (!pad || pad.mapping !== 'standard') continue;
+            [12, 13, 14, 15].forEach(function (button) {
+              var id = i + ':' + button, pressed = !!(pad.buttons[button] && pad.buttons[button].pressed);
+              if (pressed && !previous[id] && performance.now() - lastAction > 100) {
+                lastPadAction = performance.now();
+                var active = document.activeElement;
+                if (!editing(active)) move({12:'ArrowUp',13:'ArrowDown',14:'ArrowLeft',15:'ArrowRight'}[button]);
+              }
+              previous[id] = pressed;
+            });
+          }
+        }
+        function startGamepad() { if (!timer) timer = setInterval(poll, 50); }
+        window.addEventListener('gamepadconnected', startGamepad);
+        window.addEventListener('gamepaddisconnected', function () {
+          clearInterval(timer); timer = null; previous = {};
+          try { if (Array.from(navigator.getGamepads()).some(Boolean)) startGamepad(); } catch (_) {}
+        });
+        try { if (navigator.getGamepads && Array.from(navigator.getGamepads()).some(Boolean)) startGamepad(); } catch (_) {}
+      });
+    }
+  </script>
   <link rel="icon" href="branding/favicon.svg">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box }
@@ -790,12 +918,12 @@
     }
     .drawer-toggle:hover { color: var(--tx) }
 
-    @media (min-width: 1221px) and (max-width: 1439px) {
+    @media (min-width: 1440px) {
       nav { gap: 3px; padding-inline: 10px }
       nav .tab, nav .shut { padding-inline: 5px }
       nav .logo, nav .user-sel { margin-inline-end: 4px }
     }
-    @media (max-width: 1220px) {
+    @media (max-width: 1439px) {
       .hamburger { display: block }
       nav .tab, nav .shut, nav .version { display: none }
     }
@@ -884,6 +1012,141 @@
     }
     .user-dd div:hover { background: var(--gl) }
     .user-dd div.active { color: #a5b4fc; font-weight: 700 }
+    .export-page { width: 100%; max-width: 1100px; margin: 0 auto; padding: 28px }
+    .export-page h2 { font-size: 26px; margin-bottom: 14px }
+    .export-page p { margin: 12px 0; line-height: 1.6; color: var(--dm) }
+    .export-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 }
+    .export-titles { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); gap: 10px }
+    .export-title { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid #343c58; border-radius: 8px; cursor: pointer }
+    .export-title input { width: 22px; height: 22px; flex-shrink: 0 }
+    .export-title strong, .export-title small { display: block; overflow-wrap: anywhere }
+    .export-title small { color: var(--dm); margin-top: 6px }
+    .export-title:focus-within { background: #292d5a; outline: 3px solid var(--ac2) }
+    .tv-mode .export-page { padding: 32px; font-size: 20px }
+    .tv-mode .export-title small { font-size: 17px }
+    .tv-mode #dumpAllModal > div { max-width: 640px !important; max-height: 85vh; overflow-y: auto }
+    .tv-mode #dumpAllModal > div > div { font-size: 20px !important }
+    /* PS5 ten-foot layout. Keep all existing actions and native browser controls. */
+    html.tv-mode { --nav-height: auto; --log-height: 100px }
+    .tv-mode body {
+      font-family: system-ui, -apple-system, sans-serif; font-size: 24px;
+      padding: 32px; display: grid; grid-template-columns: 220px minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) auto; gap: 16px;
+      background: radial-gradient(ellipse at 70% 0%, #191e3c, transparent 65%), #090c14;
+    }
+    .tv-mode nav {
+      grid-row: 1 / 3; height: auto; min-height: 0; flex-direction: column;
+      align-items: stretch; flex-wrap: nowrap; gap: 8px; padding: 20px 14px;
+      overflow-y: auto; border: 1px solid #2b3248; border-radius: 20px;
+    }
+    .tv-mode nav .tab, .tv-mode nav .shut {
+      display: block; padding: 16px 20px; text-align: start; border-radius: 12px;
+      white-space: normal; flex-shrink: 0;
+    }
+    .tv-mode nav .tab.active { background: #282a58; border-color: #7678f5; color: #fff }
+    .tv-mode nav .logo { font-size: 13px; letter-spacing: .04em; margin: 4px 0 20px; gap: 6px }
+    .tv-mode nav .logo img { width: 28px; height: 28px }
+    .tv-mode nav .user-sel { margin: 0 0 20px; flex-shrink: 0 }
+    .tv-mode nav .user-btn { width: 100%; white-space: normal; text-align: start; padding: 14px }
+    .tv-mode #curuser { max-width: none; white-space: normal; overflow-wrap: anywhere }
+    .tv-mode nav .spacer { flex: 1; min-height: 16px }
+    .tv-mode .main { min-height: 0; border: 1px solid #2b3248; border-radius: 20px; background: #0c101a }
+    .tv-mode .right { min-width: 0 }
+    .tv-mode .logw { grid-column: 2; min-width: 0; border: 1px solid #2b3248; border-radius: 14px; overflow: hidden }
+    .tv-mode nav .version, .tv-mode .hamburger { display: none }
+    .tv-mode .mob-menu { display: none }
+    .tv-mode button, .tv-mode input, .tv-mode select, .tv-mode textarea {
+      font-size: 20px !important; min-height: 46px;
+    }
+    .tv-mode input[type="checkbox"], .tv-mode input[type="radio"] {
+      min-height: 0; width: 26px; height: 26px; flex-shrink: 0;
+    }
+    .tv-mode :focus { outline: 4px solid #a5f3fc; outline-offset: 3px }
+    .tv-mode button:focus, .tv-mode [onclick]:focus, .tv-mode a:focus {
+      background-color: #343a75; color: #fff; box-shadow: 0 0 0 7px rgba(34,211,238,.16);
+    }
+    .tv-mode .left { width: 34%; min-width: 330px; max-width: 480px; flex-shrink: 0 }
+    .tv-mode .shdr { padding: 20px; gap: 8px; flex-wrap: wrap }
+    .tv-mode .save-search { margin: 8px 20px 16px }
+    .tv-mode .svs { padding: 12px 20px 24px }
+    .tv-mode .sv { margin-bottom: 0; border: 0; border-bottom: 1px solid #232b3d; background: transparent; border-radius: 6px; padding: 2px 4px }
+    .tv-mode .sv:hover, .tv-mode .sv:focus-within { background: #161e32 }
+    .tv-mode .sv.sel { background: #242949 }
+    .tv-mode .sv .save-time { font-size: 16px; margin-top: 5px }
+    .tv-mode .bulk-bar .bulk-all, .tv-mode .bulk-bar .bulk-count { font-size: 16px }
+    .tv-mode .desk-shdr > span:first-child { font-size: 20px }
+    .tv-mode .sv .title-dots { width: 42px }
+    .tv-mode .save-branch { margin-inline-start: 12px; padding-inline-start: 12px; border-color: #424c68 }
+    .tv-mode .save-branch > li::before, .tv-mode .save-branch > li::after { display: none }
+    .tv-mode .bulk-bar { padding: 12px 20px; gap: 12px; flex-wrap: wrap }
+    .tv-mode .bulk-bar .bulk-btn { width: auto }
+    .tv-mode #bulkDumpAll { display: none } /* USB backup has a dedicated TV entry point. */
+    .tv-mode .shdr, .tv-mode .save-count, .tv-mode .sv .sn,
+    .tv-mode .savedb-description, .tv-mode .online-heading p,
+    .tv-mode .online-save-count, .tv-mode .online-badge { font-size: 20px }
+    .tv-mode .sv .tid, .tv-mode .online-game strong { font-size: 26px }
+    .tv-mode .save-node { padding: 12px; gap: 12px; border-radius: 10px }
+    .tv-mode .ct.ctr { padding: 36px; justify-content: flex-start }
+    .tv-mode .browse-start { width: 100%; max-width: 1000px; padding: 12px }
+    .tv-mode .browse-start h2 { font-size: 34px; line-height: 1.2; letter-spacing: -.03em }
+    .tv-mode .browse-start p { font-size: 20px; line-height: 1.6; margin: 16px 0 28px }
+    .tv-mode .browse-start h3 { font-size: 24px; margin-bottom: 20px }
+    .tv-mode .recent-save { padding: 16px; border-radius: 12px; margin-bottom: 12px; flex-wrap: wrap }
+    .tv-mode .recent-save .details strong { font-size: 22px }
+    .tv-mode .recent-save .details small, .tv-mode .recent-save time { font-size: 20px }
+    .tv-mode .recent-save time { white-space: normal }
+    .tv-mode .tb { padding: 20px; gap: 14px }
+    .tv-mode .btn, .tv-mode .bbtn { padding: 10px 16px; border-radius: 8px }
+    .tv-mode .fi { font-size: 24px; min-height: 64px; padding: 16px 24px; flex-wrap: wrap; overflow-wrap: anywhere }
+    .tv-mode .fi .sz, .tv-mode .log { font-size: 18px }
+    .tv-mode .empty { font-size: 24px; line-height: 1.6 }
+    .tv-mode .online-page { max-width: 1500px; padding: 28px }
+    .tv-mode .online-actions, .tv-mode .modal .btns { flex-wrap: wrap; gap: 12px }
+    .tv-mode .modal { max-width: 760px; max-height: 85vh; overflow-y: auto; padding: 32px }
+    .tv-mode .modal h3 { font-size: 26px }
+    .tv-mode .modal p { font-size: 20px; word-break: normal; overflow-wrap: anywhere }
+    .tv-mode .user-dd { max-height: 55vh; overflow-y: auto; z-index: 50 }
+    .tv-mode .user-dd div { font-size: 20px; padding: 14px 18px }
+    .tv-mode ::-webkit-scrollbar { width: 12px }
+    .tv-mode nav .tab { padding: 10px 16px }
+    .tv-mode nav [data-tab="decrypt"], .tv-mode nav [data-tab="encrypt"],
+    .tv-mode nav [data-tab="resign"] { display: none }
+    .tv-mode nav [data-tab="online"] { order: -1 }
+    .tv-mode nav .logo, .tv-mode nav .user-sel, .tv-mode nav [data-tab="browse"] { order: -2 }
+    .tv-mode .sv .tid { font-size: 22px }
+    .tv-mode .sv .sn { font-size: 18px }
+    .tv-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 24px 0 32px }
+    .tv-shortcuts button { text-align: start; padding: 22px; border: 1px solid #343c58; border-radius: 12px; background: #141c2d; color: var(--tx); line-height: 1.4 }
+    .tv-shortcuts button:first-child { border-color: #7175d8; background: linear-gradient(120deg, #2b2e60, #1a223c) }
+    .tv-shortcuts button::before { display: block; color: #a5b4fc; font-size: 28px; margin-bottom: 16px; line-height: 1; content: '▦' }
+    .tv-shortcuts button:nth-child(2)::before { content: '↓' }
+    .tv-shortcuts button:nth-child(3)::before { content: '↑' }
+    .tv-shortcuts button:nth-child(4)::before { content: '☁' }
+    .tv-shortcuts small { display: block; font-size: 18px; line-height: 1.5; color: #b8c2d8; margin-top: 8px }
+    @media (max-width: 1400px), (max-height: 800px) {
+      .tv-mode body { padding: 20px; grid-template-columns: 210px minmax(0, 1fr); gap: 14px }
+      .tv-mode nav { padding: 14px 10px; gap: 6px }
+      .tv-mode nav .logo { font-size: 13px; margin-bottom: 12px }
+      .tv-mode nav .user-sel { margin-bottom: 10px }
+      .tv-mode nav .tab, .tv-mode nav .shut { padding: 10px 14px }
+      .tv-mode button, .tv-mode input, .tv-mode select, .tv-mode textarea { font-size: 18px !important; min-height: 44px }
+      .tv-mode .left { min-width: 300px }
+      .tv-mode .sv .tid { font-size: 22px }
+      .tv-mode .sv .sn, .tv-mode .save-count { font-size: 18px }
+      .tv-mode .save-node { padding: 14px 8px }
+      .tv-mode .ct.ctr { padding: 20px }
+      .tv-mode .browse-start p { font-size: 20px; margin-bottom: 24px }
+      .tv-mode .tv-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 18px 0 }
+      .tv-mode .tv-shortcuts button { padding: 14px }
+      .tv-mode .tv-shortcuts button::before { margin-bottom: 8px; font-size: 22px }
+      .tv-mode .tv-shortcuts small { font-size: 16px; margin-top: 6px }
+      .tv-mode .sv .save-time { font-size: 14px }
+    }
+    @media (max-width: 1000px) {
+      .tv-mode body { padding: 12px }
+      .tv-mode .left { min-width: 280px }
+      .tv-mode nav .tab, .tv-mode nav .shut { padding: 10px }
+    }
   </style>
 </head>
 <body>
@@ -900,6 +1163,7 @@
   <button class="tab" data-tab="encrypt" data-i18n="nav.encrypt" onclick="switchTab('encrypt')">Encrypt</button>
   <button class="tab" data-tab="resign" data-i18n="nav.resign" onclick="switchTab('resign')">Resign</button>
   <button class="tab" data-tab="import" data-i18n="nav.import" onclick="switchTab('import')">Import</button>
+  <button class="tab" data-tab="export" data-i18n="nav.export" onclick="switchTab('export')">Export</button>
   <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
   <button class="tab" data-tab="plugins" data-i18n="nav.plugins" onclick="switchTab('plugins')">Plugins</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
@@ -914,6 +1178,7 @@
   <button class="tab" data-tab="encrypt" data-i18n="nav.encrypt" onclick="switchTab('encrypt')">Encrypt</button>
   <button class="tab" data-tab="resign" data-i18n="nav.resign" onclick="switchTab('resign')">Resign</button>
   <button class="tab" data-tab="import" data-i18n="nav.import" onclick="switchTab('import')">Import</button>
+  <button class="tab" data-tab="export" data-i18n="nav.export" onclick="switchTab('export')">Export</button>
   <button class="tab" data-tab="online" data-i18n="nav.online" onclick="switchTab('online')">Online Saves</button>
   <button class="tab" data-tab="plugins" data-i18n="nav.plugins" onclick="switchTab('plugins')">Plugins</button>
   <button class="tab" data-tab="settings" data-i18n="nav.settings" onclick="switchTab('settings')">Settings</button>
@@ -1376,7 +1641,7 @@ function toggleUserDD() {
 }
 
 function selectUser(uid) {
-  if (pluginWriting || activeSaveTransfer) return;
+  if (pluginWriting || activeSaveTransfer || bulkRunning) return;
   if (onlineImporting) return;
   curUid = uid;
   $('saveSearch').value = '';
@@ -1660,7 +1925,10 @@ function browseStart() {
   const recent = matchingSaves().filter(({s}) => !s.usb && s.mtime > 0)
     .sort((a, b) => b.s.mtime - a.s.mtime).slice(0, 3);
   let html = '<section class="browse-start"><h2>' + esc(t('saves.select', 'Select a save to browse')) + '</h2>'
-    + '<p>' + esc(t('saves.tip', 'Tip: Drag & drop files onto a mounted save to add or replace them')) + '</p>';
+    + '<p>' + esc(document.documentElement.classList.contains('tv-mode')
+      ? t('tv.controls', 'Use the D-pad to move between controls. Click to select.')
+      : t('saves.tip', 'Tip: Drag & drop files onto a mounted save to add or replace them')) + '</p>';
+  if (document.documentElement.classList.contains('tv-mode')) html += tvSaveSources();
   if (recent.length) {
     html += '<h3>' + esc(t('saves.recent', 'Recently modified')) + '</h3>';
     for (const {s, i} of recent) {
@@ -1671,6 +1939,29 @@ function browseStart() {
     }
   }
   return html + '</section>';
+}
+
+// TV entry points use existing USB and cloud screens, never a browser file picker.
+function tvSaveSources() {
+  return '<div class="tv-shortcuts">'
+    + '<button onclick="onlineSource=\'savedb\';switchTab(\'online\')">' + esc(t('import.browse_savedb', 'Browse Save DB'))
+    + '<small>' + esc(t('tv.community', 'Find community saves by game')) + '</small></button>'
+    + '<button onclick="tvBrowseUsb()">' + esc(t('tv.usb_import', 'Import from USB'))
+    + '<small>' + esc(t('tv.usb_hint', 'Choose a save from your connected USB drive')) + '</small></button>'
+    + '<button onclick="switchTab(\'export\')">' + esc(t('tv.usb_export', 'Back up to USB'))
+    + '<small>' + esc(t('tv.usb_export_hint', 'Copy all saves to a selected USB drive')) + '</small></button>'
+    + '<button onclick="switchTab(\'import\');garlicBrowse()">' + esc(t('import.restore_garlic', 'Restore from GarlicSaves')) + '</button></div>';
+}
+
+function tvBrowseUsb() {
+  switchTab('browse');
+  usbDrawerOpen = true;
+  $('saveSearch').value = '';
+  renderL();
+  const node = document.querySelector('.usb-tree .save-node');
+  if (node) { node.focus(); node.scrollIntoView({block:'nearest'}); }
+  else $('ct').innerHTML = '<section class="browse-start"><h2>' + esc(t('tv.usb_import', 'Import from USB'))
+    + '</h2><p>' + esc(t('tv.usb_missing', 'No USB saves are listed. Connect your USB drive and refresh the save list.')) + '</p></section>';
 }
 
 function renderCt() {
@@ -1732,6 +2023,12 @@ function renderCt() {
 
   } else if (tab === 'import') {
     c.className = 'ct ctr';
+    if (document.documentElement.classList.contains('tv-mode')) {
+      c.innerHTML = '<section class="browse-start"><h2>' + esc(t('nav.import', 'Import')) + '</h2>'
+        + '<p>' + esc(t('import.destination', 'Destination')) + ' ' + esc(profileLabel(curUid)) + '</p>'
+        + tvSaveSources() + '<div id="garlicRestore" aria-live="polite"></div></section>';
+      return;
+    }
     c.innerHTML = '<section class="import-hub">'
       + '<header><h2>' + t('nav.import', 'Import') + '</h2>'
       + '<p>' + t('import.destination', 'Destination') + ' <strong>' + esc(profileLabel(curUid)) + '</strong></p></header>'
@@ -1752,6 +2049,8 @@ function renderCt() {
       + '<div id="garlicRestore" aria-live="polite"></div></section>';
     setupSaveDZ(importEncrypted);
 
+  } else if (tab === 'export') {
+    renderExport();
   } else if (tab === 'online') {
     renderOnline();
 
@@ -1769,6 +2068,44 @@ function renderCt() {
       c.innerHTML = browseStart();
     }
   }
+}
+
+function renderExport() {
+  const root = $('ct');
+  root.className = 'ct';
+  const titles = visibleBulkTitles(false);
+  const busy = bsy || bulkRunning;
+  root.innerHTML = '<section class="export-page"><h2>' + esc(t('export.page_title', 'Export to USB')) + '</h2>'
+    + '<p>' + esc(t('export.page_help', 'Back up all titles or choose individual titles. Every save slot for each chosen title is copied in its original encrypted format. Console saves are kept.')) + '</p>'
+    + '<p>' + esc(profileLabel(curUid)) + '</p>'
+    + '<div class="export-actions"><button class="ptab' + (platform === 'ps5' ? ' active' : '') + '" onclick="setPlatform(\'ps5\')" ' + (busy ? 'disabled' : '') + '>PS5</button>'
+    + '<button class="ptab' + (platform === 'ps4' ? ' active' : '') + '" onclick="setPlatform(\'ps4\')" ' + (busy ? 'disabled' : '') + '>PS4</button>'
+    + '<button class="btn" id="exportAll" ' + (busy || !titles.length ? 'disabled' : '') + '>' + esc(t('export.all', 'Export all titles')) + '</button>'
+    + '<button class="btn" id="exportSelected">' + esc(t('export.selected', 'Export selected titles')) + '</button></div>'
+    + '<p id="exportCount" role="status"></p><div id="exportTitles" class="export-titles"></div>'
+    + '<p id="exportProgress" role="status" aria-live="polite">' + (busy ? esc(t('export.running', 'USB export is in progress. See the terminal for details.')) : '') + '</p></section>';
+  const list = $('exportTitles');
+  for (const title of titles) {
+    const saves = matchingSaves(false).filter(({s}) => !s.usb && s.title_id === title);
+    const row = document.createElement('label'); row.className = 'export-title';
+    const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
+    checkbox.checked = bulkSel.has(title); checkbox.disabled = busy;
+    const text = document.createElement('span');
+    const name = document.createElement('strong'); name.textContent = saves[0].s.title_name || title;
+    const detail = document.createElement('small');
+    detail.textContent = title + ' · ' + t('export.slots', '{count} save slots', {count:saves.length});
+    text.append(name, detail); row.append(checkbox, text); list.append(row);
+    checkbox.onchange = () => { if (checkbox.checked) bulkSel.add(title); else bulkSel.delete(title); update(); };
+  }
+  if (!titles.length) list.textContent = t('export.usb_all_empty', 'No saves to dump');
+  function chosen() { return titles.filter(title => bulkSel.has(title)); }
+  function update() {
+    $('exportCount').textContent = t('export.selection_count', '{selected} of {total} titles selected', {selected:chosen().length,total:titles.length});
+    $('exportSelected').disabled = busy || !chosen().length;
+  }
+  $('exportAll').onclick = () => showDumpAllUsbModal(titles);
+  $('exportSelected').onclick = () => showDumpAllUsbModal(chosen());
+  update();
 }
 
 let pluginWriting = false;
@@ -2437,8 +2774,41 @@ function languageSettingsHtml() {
     + languageOptionsHtml() + '</select>'
     + '<div style="font-size:10px;color:var(--dm);margin-top:4px">' + t('settings.language_help', 'The language preference is saved only in this browser.') + '</div>'
     + '</div>'
+    + '<div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:16px">'
+    + '<div style="font-size:13px;font-weight:700;color:var(--tx);margin-bottom:8px">PS5 homescreen shortcut</div>'
+    + '<div style="font-size:11px;color:var(--dm);margin-bottom:12px">Adds a Garlic icon that opens SaveMgr at localhost:8082.</div>'
+    + '<label for="homescreenMode" style="display:block;margin:8px 0 4px;font-size:10px;color:var(--dm);font-weight:700;text-transform:uppercase;letter-spacing:1px">Launch mode</label>'
+    + '<select id="homescreenMode" style="width:100%;background:var(--bg);border:1px solid var(--bd);color:var(--tx);padding:8px 10px;border-radius:8px">'
+    + '<option value="webkit">WebKit (browser)</option><option value="fullscreen" disabled>Fullscreen web app (requires HTTPS)</option></select>'
+    + '<div style="font-size:10px;color:var(--dm);margin:4px 0 12px">Fullscreen web apps require HTTPS. This localhost shortcut uses WebKit.</div>'
+    + '<button class="btn" id="installHomescreen" onclick="installHomescreenShortcut()">Install homescreen shortcut</button>'
+    + '<div id="homescreenStatus" role="status" style="font-size:11px;color:var(--dm);margin-top:8px"></div>'
+    + '</div>'
     + '<div id="cloudSettings"><div class="empty">' + t('settings.loading', 'Loading settings...') + '</div></div>'
     + '</div>';
+}
+
+async function installHomescreenShortcut() {
+  const button = $('installHomescreen');
+  const mode = $('homescreenMode');
+  const status = $('homescreenStatus');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  mode.disabled = true;
+  status.textContent = 'Installing homescreen shortcut...';
+  try {
+    const response = await fetch('/api/homescreen/install?mode=' + encodeURIComponent(mode.value), {
+      method: 'POST', headers: {'X-Garlic-Local': '1'}, cache: 'no-store'
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.error) throw new Error(data.error || ('HTTP ' + response.status));
+    status.textContent = data.message || 'Homescreen shortcut installed';
+  } catch (error) {
+    status.textContent = 'Installation failed: ' + error.message;
+  } finally {
+    button.disabled = false;
+    mode.disabled = false;
+  }
 }
 
 /* GarlicSaves credentials stay in the payload. Only a public approval code,
@@ -5265,16 +5635,23 @@ async function dumpTitleUsb(titleId, usbNum, decrypted) {
   }
 }
 
-async function showDumpAllUsbModal() {
+async function showDumpAllUsbModal(requestedTitles) {
   if (bsy || bulkRunning) return;
+  const available = visibleBulkTitles(false);
+  const titles = requestedTitles ? available.filter(title => requestedTitles.includes(title)) : available;
+  const owner = curUid;
+  if (!titles.length) return;
   const usbHtml = '<div style="color:var(--dm);font-size:12px;margin-top:8px">' + t('saves.usb_checking', 'Checking USB drives...') + '</div>';
   const m = document.createElement('div');
   m.id = 'dumpAllModal';
+  m.setAttribute('role', 'dialog');
+  m.setAttribute('aria-modal', 'true');
+  m.setAttribute('aria-label', t('export.usb_all_title', 'Dump All Saves to USB'));
   m.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:999';
   m.innerHTML =
     '<div style="background:var(--s1);border:1px solid var(--bd);border-radius:12px;padding:24px;max-width:400px;width:90%">'
     + '<div style="font-size:14px;font-weight:700;color:var(--tx);margin-bottom:8px">' + t('export.usb_all_title', 'Dump All Saves to USB') + '</div>'
-    + '<div style="font-size:11px;color:var(--dm);margin-bottom:16px">' + t('export.usb_all_help', 'Copies every encrypted save for all titles to the selected USB drive.') + '</div>'
+    + '<div style="font-size:11px;color:var(--dm);margin-bottom:16px">' + esc(t('export.usb_chosen_help', 'Copy all save slots for {count} chosen titles to a USB drive. Console saves are kept.', {count:titles.length})) + '</div>'
     + '<div id="daUsb">' + usbHtml + '</div>'
     + '<button class="btn red" style="width:100%;margin-top:12px" onclick="this.closest(\'#dumpAllModal\').remove()">' + t('common.cancel', 'Cancel') + '</button>'
     + '</div>';
@@ -5285,9 +5662,14 @@ async function showDumpAllUsbModal() {
     const el = m.querySelector('#daUsb');
     if (!el) return;
     if (d.usb && d.usb.length > 0) {
-      el.innerHTML = d.usb.map(u =>
-        '<button class="btn" style="width:100%;margin-bottom:6px;background:var(--bd);color:var(--tx)" onclick="dumpAllUsb(' + u + ')">USB ' + u + '</button>'
-      ).join('');
+      el.replaceChildren();
+      for (const u of d.usb) {
+        const button = document.createElement('button');
+        button.className = 'btn'; button.style.cssText = 'width:100%;margin-bottom:10px';
+        button.textContent = 'USB ' + u;
+        button.onclick = () => dumpAllUsb(u, titles, owner);
+        el.append(button);
+      }
     } else {
       el.innerHTML = '<div style="color:var(--dm);font-size:12px">' + t('saves.usb_none', 'No USB drives detected') + '</div>';
     }
@@ -5297,27 +5679,31 @@ async function showDumpAllUsbModal() {
   }
 }
 
-async function dumpAllUsb(usbNum) {
+async function dumpAllUsb(usbNum, requestedTitles, owner = curUid) {
+  if (bsy || bulkRunning || owner !== curUid) return;
   const m = document.getElementById('dumpAllModal');
   if (m) m.remove();
-  const titles = visibleBulkTitles(false);
+  const available = visibleBulkTitles(false);
+  const titles = requestedTitles ? available.filter(title => requestedTitles.includes(title)) : available;
   if (!titles.length) { log(t('export.usb_all_empty', 'No saves to dump'), 'err'); return; }
   bulkRunning = true;
   bsy = true;
   updateBulkBar();
   renderTB();
+  if (tab === 'export') renderExport();
   log(t('export.usb_all_start', 'Dumping all {count} title(s) to USB {usb}...', {count: titles.length, usb: usbNum}));
   let ok = 0, fail = 0, totalCopied = 0;
   for (let n = 0; n < titles.length; n++) {
     const tid = titles[n];
+    if ($('exportProgress')) $('exportProgress').textContent = t('export.progress', 'Exporting {current} of {total} titles…', {current:n+1,total:titles.length});
     log('[' + (n + 1) + '/' + titles.length + '] ' + tid);
     try {
-      const r = await fetch('/api/dump_title_usb?id=' + encodeURIComponent(tid) + '&usb=' + usbNum + '&uid=' + encodeURIComponent(curUid));
+      const r = await fetch('/api/dump_title_usb?id=' + encodeURIComponent(tid) + '&usb=' + encodeURIComponent(usbNum) + '&uid=' + encodeURIComponent(owner));
       const d = await r.json();
       if (d.error) { log('  ' + t('status.failed', 'Failed: {error}', {error: d.error}), 'err'); fail++; continue; }
       totalCopied += d.copied || 0;
-      if (d.failed) log('  ' + t('export.usb_partial', '{copied} copied, {failed} failed', {copied: d.copied, failed: d.failed}), 'err');
-      ok++;
+      if (d.failed) { fail++; log('  ' + t('export.usb_partial', '{copied} copied, {failed} failed', {copied: d.copied, failed: d.failed}), 'err'); }
+      else ok++;
     } catch(e) {
       fail++;
       log('  ' + t('status.failed', 'Failed: {error}', {error: e.message}), 'err');
@@ -5330,6 +5716,7 @@ async function dumpAllUsb(usbNum) {
   renderTB();
   renderCt();
   const counts = {done: ok, total: titles.length, copied: totalCopied, failed: fail};
+  if ($('exportProgress')) $('exportProgress').textContent = t('export.result', '{copied} save slots copied. {failed} titles had errors. See the terminal for details.', counts);
   log(fail ? t('export.usb_all_finished_failed', 'Dump all done: {done}/{total} titles, {copied} save(s) copied, {failed} title(s) failed', counts)
     : t('export.usb_all_finished', 'Dump all done: {done}/{total} titles, {copied} save(s) copied', counts), fail ? 'err' : 'ok');
   load();

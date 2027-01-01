@@ -52,6 +52,7 @@
  #include "CMP/second_layer.h"
  #include "gdrive_direct.h"
 #include "garlicsaves.h"
+#include "homescreen_shortcut.h"
 #ifndef GARLIC_VERSION
 #define GARLIC_VERSION "unversioned"
 #endif
@@ -5406,7 +5407,15 @@ static int gs_local_request(int sock, const char *req) {
     if (getsockname(sock, (struct sockaddr *)&addr, &len) != 0 ||
         !inet_ntop(AF_INET, &addr.sin_addr, ip, sizeof(ip))) return 0;
     snprintf(origin, sizeof(origin), "\r\nOrigin: http://%s:%d\r\n", ip, PORT);
-    return strcasestr(req, origin) && strcasestr(req, "\r\nX-Garlic-Local: 1\r\n");
+    if (!strcasestr(req, "\r\nX-Garlic-Local: 1\r\n")) return 0;
+    if (strcasestr(req, origin)) return 1;
+    /* The on-console browser uses localhost, while getsockname returns its
+     * numeric loopback address. Accept that alias only on a loopback socket. */
+    if (ntohl(addr.sin_addr.s_addr) == INADDR_LOOPBACK) {
+        snprintf(origin, sizeof(origin), "\r\nOrigin: http://localhost:%d\r\n", PORT);
+        return strcasestr(req, origin) != NULL;
+    }
+    return 0;
 }
 
 static void gs_local_response(int sock, const char *status, const char *body) {
@@ -5719,6 +5728,44 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          if (iobuf) {
              cloud_handle_settings_post(sock, iobuf, req, n);
              free(iobuf);
+         }
+         close(sock);
+         return NULL;
+     }
+
+     if (strcmp(method, "POST") == 0 && strncmp(url, "/api/homescreen/install", 23) == 0) {
+         if (!gs_local_request(sock, req)) {
+             gs_local_response(sock, "403 Forbidden", "{\"error\":\"Use the PS5 web interface.\"}");
+             close(sock);
+             return NULL;
+         }
+         char mode[16] = {0};
+         url_query_param(url, "mode", mode, sizeof(mode));
+         if (mode[0] && strcmp(mode, "webkit") && strcmp(mode, "fullscreen")) {
+             gs_local_response(sock, "400 Bad Request", "{\"error\":\"Invalid homescreen mode\"}");
+             close(sock);
+             return NULL;
+         }
+         int fullscreen = strcmp(mode, "fullscreen") == 0;
+         if (fullscreen) {
+             gs_local_response(sock, "400 Bad Request", "{\"error\":\"Fullscreen requires HTTPS. Use WebKit mode for http://localhost:8082/.\"}");
+             close(sock);
+             return NULL;
+         }
+         char error[256], escaped[512], body[640];
+         notify("Installing Garlic SaveMgr homescreen shortcut");
+         pthread_mutex_lock(&g_mtx);
+         int result = homescreen_shortcut_install(fullscreen, error, sizeof(error));
+         pthread_mutex_unlock(&g_mtx);
+         if (result) {
+             logprintf("[GarlicMgr] Homescreen shortcut installation failed: %s\n", error);
+             notify("Homescreen shortcut installation failed");
+             json_escape(error, escaped, sizeof(escaped));
+             snprintf(body, sizeof(body), "{\"error\":\"%s\"}", escaped);
+             gs_local_response(sock, "500 Internal Server Error", body);
+         } else {
+             notify("Garlic SaveMgr homescreen shortcut installed");
+             gs_local_response(sock, "200 OK", "{\"ok\":true,\"message\":\"Homescreen shortcut installed\"}");
          }
          close(sock);
          return NULL;
