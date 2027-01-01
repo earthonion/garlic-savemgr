@@ -1908,11 +1908,20 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      return 0;
  }
 
+ static void unmount_stale_mountpoint(const char *mount_point) {
+     UmountOpt uopt;
+     memset(&uopt, 0, sizeof(uopt));
+     sceFsInitUmountSaveDataOpt(&uopt);
+     int ret = sceFsUmountSaveData(&uopt, mount_point, 0, 0);
+     if (ret < 0) logprintf("[GarlicMgr] Stale mount cleanup at %s returned 0x%x\n",mount_point,ret);
+ }
+
  /* ── Mount by path (for uploaded files already on /data/) ──────── */
  int mount_by_path_at_checked(const char *path, const char *mount_point,
                                      int track, int require_key) {
      if (require_key) g_mount_error[0] = 0;
      if (track && g_mounted && unmount_save() < 0) return -12;
+     if (track && !g_mounted) unmount_stale_mountpoint(mount_point);
      if (track) { ps5param_clear_cache(); g_image_fresh = 0; }
 
      const char *bname = strrchr(path, '/');
@@ -7529,6 +7538,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              free(tar_data);
              http_json(sock,"{\"error\":\"Cannot finalize the previous mount; new image was not created\"}"); return;
          }
+         if (!g_mounted) unmount_stale_mountpoint("/data/mount_sd");
          mkdir("/data/save_files", 0777);
          const char *tmp = "/data/save_files/_tmp_enc";
          unlink(tmp);
@@ -8118,6 +8128,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          if (g_mounted && unmount_save() < 0) {
              http_json(sock,"{\"error\":\"Cannot finalize the previous mount; new image was not created\"}"); return;
          }
+         if (!g_mounted) unmount_stale_mountpoint("/data/mount_sd");
          kernel_set_ucred_authid(getpid(), 0x4800000000000010ULL);
 
          int is_ps4 = (strstr(url, "ps4=1") != NULL);
@@ -9179,6 +9190,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          if (g_mounted && unmount_save() < 0) {
              http_json(sock,"{\"error\":\"Cannot finalize the previous mount; new image was not created\"}"); return;
          }
+         if (!g_mounted) unmount_stale_mountpoint("/data/mount_sd");
          int native_allocation = !is_ps4 && preserve_geometry && chives_file_physical_sfo(s->path,&original);
 
          mkdir("/data/save_files", 0777);
