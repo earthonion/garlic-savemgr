@@ -190,3 +190,57 @@ Notes:
   end-to-end in addition to the unit test.
 - Item 3 deviation remains as noted above (`ssh_kex()` derives inline rather
   than calling `ssh_rekey()`; functionally equivalent).
+
+---
+
+## 2027-01-02 (final) — PS5 ELF Cross-compiled; Full Host Test Re-run
+
+All work on the SFTP backup target is complete; this run produces the payload
+ELF for real PS5 hardware testing.
+
+### PS5 Payload ELF Build
+- `make clean && make PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk` → `garlic-savemgr.elf`
+  (v2.0.20, prospero-clang, **exit=0**).
+- `make clean` run first so BearSSL is rebuilt with `prospero-clang` (the on-disk
+  `build/libbearssl.a` was a host x86-64 archive — the known ABI-mismatch gotcha).
+- One pre-existing benign warning: `variable 'g_lnc_saw_title' set but not used`
+  (`src/main.c:4055`). No new warnings.
+
+### C Unit Tests (All Passed, re-run from clean state)
+| Test | Status |
+|------|--------|
+| `tests/backup_retention_test.c` | passed |
+| `tests/file_copy_test.c` | passed |
+| `tests/json_escape_test.c` | passed |
+| `tests/json_file_list_test.c` | passed |
+| `tests/url_query_test.c` | passed |
+| `tests/chives_zip_test.c` (+ `src/CMP/metadata_layout.c`) | passed |
+| `tests/second_layer_test.c` | passed |
+| `tests/garlicsaves_test.c` (`-DGS_FOLDER=/tmp/gs_test`) | passed |
+| `tests/sftp_test.c` (`-Wall -Wextra`, host-built BearSSL) | passed |
+| `tests/sftp_rekey_test.c` (`-Wall -Wextra`) | passed |
+
+Note: `build/libbearssl.a` is now a **PS5** archive after the cross-build; host
+SFTP tests were linked against a separately built host BearSSL
+(`/tmp/libbearssl-host.a`).
+
+### Python Tests (All Passed)
+| Test | Status |
+|------|--------|
+| `tests/mounted_zip.py` | passed |
+| `tests/stale_mount.py` | passed |
+| `tests/decrypted_export.py` | passed |
+| `tests/sftp_integration.py` (OpenSSH sshd loopback, all 6 checks incl. `forced_rekey` @ RekeyLimit 16K) | passed |
+
+### i18n Syntax Check
+- `node --check src/i18n/*.js`: all 15 locale files valid.
+
+### UI Tests (Playwright)
+- **53/53 passed (19.1s)** — includes SFTP settings/fingerprint/host-key-reset,
+  merged FTP/SFTP card, and progress-label tests.
+
+### Summary
+- PS5 ELF cross-compiled successfully; all host C, Python, sshd-loopback, i18n,
+  and Playwright tests pass.
+- Remaining: real PS5 hardware validation (Test SFTP, backup round-trip,
+  host-key TOFU/reset) with this ELF.
