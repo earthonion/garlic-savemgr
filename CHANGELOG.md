@@ -1,5 +1,20 @@
 # Changelog
 
+## GarlicSaveMgr 2.0.24 — Profile Matching & Save Identity
+
+### New
+- Encrypted imports identify a matching local profile from the save’s account ID and offer **Switch & Retry** in addition to resigning or cancelling.
+- `/api/users` includes each profile’s account ID when available.
+
+### Fixed
+- Account-mismatch cancellations and Account ID 0 skips now show an explicit reason in the batch summary instead of only a skipped count.
+- Encrypted downloads capture the selected index and full path before unmounting, then resolve that path after the native refresh.
+- Normal mounts, SFO-remounts and single-save USB dumps use stable save paths, preventing selection changes from operating on another title.
+- Plugin-specific mount queries retain their existing behavior.
+
+### Status
+All 59 browser tests passed. Live PS5 checks verified matching-profile discovery, byte-identical encrypted downloads with stale indexes, and correct mounting with a stale index followed by clean unmounting.
+
 ## GarlicSaveMgr 2.0.23 — USB Import & Cloud Backup Integrity
 
 ### New

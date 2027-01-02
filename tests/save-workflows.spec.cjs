@@ -128,7 +128,7 @@ async function openApp(page, handlers = {}) {
     const url = new URL(route.request().url());
     if (url.pathname === '/' || url.pathname === '/index.html')
       return route.fulfill({ contentType: 'text/html', body: ui });
-    if (url.pathname === '/api/users')
+    if (url.pathname === '/api/users' && !handlers[url.pathname])
       return json(route, { users: [{ id: '18c60ea3', name: 'test-user' }] });
     if (url.pathname === '/api/saves' && !handlers[url.pathname]) return json(route, { saves: [] });
     if (url.pathname === '/api/transfer_begin')
@@ -658,6 +658,53 @@ test('an account ID of zero stops encrypted import before installation', async (
   expect(finished).toBe(false);
 });
 
+test('account mismatch offers the matching profile and retries after switching', async ({page}) => {
+  let finished = 0;
+  await openApp(page, {
+    '/api/users': route => json(route, {users: [
+      {id: '18c60ea3', name: 'current-user', account_id: '00000000000000AA'},
+      {id: 'aabbccdd', name: 'matching-user', account_id: '00000000000000BB'},
+    ]}),
+    '/api/import_encrypted': (route, url) => {
+      const matching = url.searchParams.get('uid') === 'aabbccdd';
+      return json(route, {
+        ok: true, title_id: 'PPSA12345', dir_name: 'DATA', match: matching,
+        save_aid: '00000000000000BB', user_aid: matching ? '00000000000000BB' : '00000000000000AA',
+        exists: false, account_zero: false,
+      });
+    },
+    '/api/import_finish': route => {
+      finished++;
+      return json(route, {ok: true, title_id: 'PPSA12345', dir_name: 'DATA', main_title: 'Test Game', exists: false});
+    },
+  });
+  const importPromise = page.evaluate(() => importEncrypted([new File([new Uint8Array([2, 0])], 'sdimg_DATA')]));
+  await expect(page.locator('#confirmModal')).toContainText('Matching local profile: matching-user');
+  await page.locator('#cmProfile').click();
+  await importPromise;
+  await expect(page.locator('#log')).toContainText('Import complete: PPSA12345/DATA');
+  expect(finished).toBe(1);
+  expect(await page.evaluate(() => curUid)).toBe('aabbccdd');
+});
+
+test('cancelling account mismatch includes the reason in the batch summary', async ({page}) => {
+  await openApp(page, {
+    '/api/users': route => json(route, {users: [
+      {id: '18c60ea3', name: 'current-user', account_id: '00000000000000AA'},
+      {id: 'aabbccdd', name: 'matching-user', account_id: '00000000000000BB'},
+    ]}),
+    '/api/import_encrypted': route => json(route, {
+      ok: true, title_id: 'PPSA12345', dir_name: 'DATA', match: false,
+      save_aid: '00000000000000BB', user_aid: '00000000000000AA', exists: false, account_zero: false,
+    }),
+  });
+  const importPromise = page.evaluate(() => importEncrypted([new File([new Uint8Array([2, 0])], 'sdimg_DATA')]));
+  await page.locator('#cmNo').click();
+  await importPromise;
+  await expect(page.locator('#ct')).toContainText('1 skipped');
+  await expect(page.locator('#ct')).toContainText('this save belongs to matching-user');
+});
+
 test('a malformed mount response releases the temporary mount', async ({page}) => {
   let unmounted = false;
   await openApp(page, {
@@ -983,6 +1030,55 @@ test('cloud backup keeps the selected save identity when list indexes change', a
   const packaged = new URL(packageUrl, 'http://savemgr.local');
   expect(packaged.searchParams.get('path')).toBe(selectedPath);
   expect(requests).toEqual([{idx: '0', path: selectedPath}]);
+});
+
+test('encrypted download keeps the selected path when the index changes during unmount', async ({page}) => {
+  const selectedPath = '/user/home/18c60ea3/savedata_prospero/PPSA32785/sdimg_SAVEDATA00';
+  let request;
+  await openApp(page, {
+    '/api/unmount': route => {
+      return page.evaluate(() => { si = 1; }).then(() => json(route, {ok: true}));
+    },
+    '/api/download_raw': (route, url) => {
+      request = {idx: url.searchParams.get('idx'), path: url.searchParams.get('path')};
+      return route.fulfill({contentType: 'application/octet-stream', body: 'raw-save'});
+    },
+  });
+  await page.evaluate(selectedPath => {
+    S = [
+      {title_id: 'PPSA32785', save_name: 'sdimg_SAVEDATA00', type: 'ps5', usb: false, path: selectedPath},
+      {title_id: 'PPSA24191', save_name: 'sdimg_SAVESERVICE-LINE-0-1Slot', type: 'ps5', usb: false, path: '/user/home/18c60ea3/savedata_prospero/PPSA24191/sdimg_SAVESERVICE-LINE-0-1Slot'},
+    ];
+    si = 0;
+    dl = () => {};
+    return dlBin();
+  }, selectedPath);
+  expect(request).toEqual({idx: '0', path: selectedPath});
+});
+
+test('mount and USB dump requests include the selected stable path', async ({page}) => {
+  const selectedPath = '/user/home/18c60ea3/savedata_prospero/PPSA32785/sdimg_SAVEDATA00';
+  const requests = [];
+  await openApp(page, {
+    '/api/mount': (route, url) => {
+      requests.push({endpoint: 'mount', idx: url.searchParams.get('idx'), path: url.searchParams.get('path')});
+      return json(route, {title_id: 'PPSA32785', files: []});
+    },
+    '/api/dump_usb': (route, url) => {
+      requests.push({endpoint: 'dump', idx: url.searchParams.get('idx'), path: url.searchParams.get('path')});
+      return json(route, {ok: true, path: '/mnt/usb0/PS5/SAVEDATA/GARLIC'});
+    },
+  });
+  await page.evaluate(async selectedPath => {
+    S = [{title_id: 'PPSA32785', save_name: 'sdimg_SAVEDATA00', type: 'ps5', usb: false, path: selectedPath}];
+    await mountBrw(0);
+    si = 0;
+    await dumpUsbTo(0);
+  }, selectedPath);
+  expect(requests).toEqual([
+    {endpoint: 'mount', idx: '0', path: selectedPath},
+    {endpoint: 'dump', idx: '0', path: selectedPath},
+  ]);
 });
 
 test('GarlicSaves connects with a public code and saves the destination for PS5 backups', async ({ page }) => {

@@ -1653,8 +1653,8 @@ function toggleUserDD() {
   ).join('');
 }
 
-function selectUser(uid) {
-  if (pluginWriting || activeSaveTransfer || bulkRunning || usbImportBusy) return;
+function selectUser(uid, duringImport = false) {
+  if (!duringImport && (pluginWriting || activeSaveTransfer || bulkRunning || usbImportBusy)) return;
   if (onlineImporting) return;
   curUid = uid;
   $('saveSearch').value = '';
@@ -3891,7 +3891,7 @@ async function runSaveBatch(files, label, process, prepare = collectEncryptedSav
       if (save.error) { failed++; log(save.imgFile.name + ': ' + save.error, 'err'); continue; }
       try {
         const result = await process(save, saves.length > 1); checkSaveTransfer(job);
-        if (result === false) skipped++;
+        if (result === false || (result && result.skipped)) { skipped++; if (result && result.warning) warnings.push(save.imgFile.name + ': ' + result.warning); }
         else { succeeded++; if (result && result.warning) warnings.push(save.imgFile.name + ': ' + result.warning); }
       } catch (e) {
         if (job.cancelled) throw transferCancelled();
@@ -3975,7 +3975,7 @@ async function runSaveBatchLegacy(files, label, process, prepare = collectEncryp
       try {
         if (save.error) { failed++; log(save.imgFile.name + ': ' + save.error, 'err'); continue; }
         const result = await process(save, saves.length > 1);
-        if (result === false) skipped++;
+        if (result === false || (result && result.skipped)) { skipped++; if (result && result.warning) warnings.push(save.imgFile.name + ': ' + result.warning); }
         else {
           succeeded++;
           if (result && result.warning) warnings.push(save.imgFile.name + ': ' + result.warning);
@@ -5346,35 +5346,45 @@ async function importEncryptedOne(save) {
     }
   }
 
+  const accountId = value => String(value || '').replace(/^0x/i, '').toLowerCase();
+  const matchingProfile = users.find(user => accountId(user.account_id) && accountId(user.account_id) === accountId(d.save_aid));
+  const profileName = matchingProfile ? profileLabel(matchingProfile.id) : '';
+  const skipWarning = matchingProfile
+    ? t('import.account_skip_matching', 'Skipped: this save belongs to {profile}. Switch to that profile or resign it to the current profile.', {profile: profileName})
+    : t('import.account_skip', 'Skipped: the save and selected profile have different account IDs. Select the matching profile or resign the save.');
+
   if (d.account_zero) {
     log(t('import.account_zero', 'The selected profile has Account ID 0. Activate it before restoring saves.'), 'warn');
     await unmountUploadedSave();
     renderCt();
-    return false;
+    return {skipped: true, warning: skipWarning};
   }
   if (d.match) {
     /* Account ID matches — proceed to import */
     return await doImportFinish();
   } else {
     /* Account ID mismatch — show modal */
-    const resign = await showConfirmModal(
+    const profileNote = matchingProfile ? '<br><br>' + t('import.matching_profile', 'Matching local profile: {profile}', {profile: esc(profileName)}) : '';
+    const choice = await showConfirmModal(
       t('import.account_mismatch', 'Account ID Mismatch!') + '<br><br>'
       + '<span style="font-size:13px;color:var(--dm)">'
       + t('import.save_account', 'Save') + ': <b style="color:var(--tx)">' + esc(d.save_aid) + '</b><br>'
-      + t('import.your_account', 'Your account') + ': <b style="color:var(--tx)">' + esc(d.user_aid) + '</b></span><br><br>'
-      + t('import.resign_question', 'Do you want to resign to your account ID?'),
-      t('import.yes_resign', 'Yes, Resign'), t('common.cancel', 'Cancel'));
-    if (resign) {
-      return await doImportFinish();
-    } else {
-      log(t('import.cancelled', 'Import cancelled'));
+      + t('import.your_account', 'Your account') + ': <b style="color:var(--tx)">' + esc(d.user_aid) + '</b></span>'
+      + profileNote + '<br><br>' + t('import.resign_question', 'Do you want to resign to your account ID?'),
+      t('import.yes_resign', 'Yes, Resign'), t('common.cancel', 'Cancel'), null, matchingProfile);
+    if (choice === 'switch') {
       await unmountUploadedSave();
-      return false;
+      selectUser(matchingProfile.id, true);
+      return importEncryptedOne(save);
     }
+    if (choice) return await doImportFinish();
+    log(skipWarning, 'warn');
+    await unmountUploadedSave();
+    return {skipped: true, warning: skipWarning};
   }
 }
 
-function showConfirmModal(msg, yesText, noText, download) {
+function showConfirmModal(msg, yesText, noText, download, matchingProfile) {
   return new Promise(resolve => {
     const m = document.createElement('div');
     m.id = 'confirmModal';
@@ -5392,6 +5402,16 @@ function showConfirmModal(msg, yesText, noText, download) {
       button.style.marginTop = '12px';
       button.textContent = t('confirm.download_chives', 'Download corrected chives.json');
       button.onclick = () => dl(download, download.name);
+      m.firstElementChild.appendChild(button);
+    }
+    if (matchingProfile) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.id = 'cmProfile';
+      button.style.marginTop = '12px';
+      button.textContent = t('import.switch_retry', 'Switch to {profile} and retry', {profile: profileLabel(matchingProfile.id)});
+      button.onclick = () => { m.remove(); resolve('switch'); };
       m.firstElementChild.appendChild(button);
     }
     document.body.appendChild(m);
@@ -5491,7 +5511,7 @@ async function mountBrw(i, pluginQuery = null) {
   const s = S[i];
   try {
     log(t('saves.mounting', 'Mounting {save}...', {save: s.title_id + '/' + s.save_name}));
-    let r = await fetch('/api/mount?' + (pluginQuery || 'idx=' + i), {cache: 'no-store'});
+    let r = await fetch('/api/mount?' + (pluginQuery || 'idx=' + i + '&path=' + encodeURIComponent(s.path)), {cache: 'no-store'});
     let d;
     try { d = await r.json(); }
     catch (error) {
@@ -5518,7 +5538,7 @@ async function mountBrw(i, pluginQuery = null) {
       const result = await showSfoModal({anyway: false});
       if (result && result.type === 'regen') {
         log(t('import.sfo_regenerated', 'param.sfo regenerated'), 'ok');
-        let r2 = await fetch('/api/mount?idx=' + i);
+        let r2 = await fetch('/api/mount?idx=' + i + '&path=' + encodeURIComponent(s.path));
         let d2 = await r2.json();
         if (!d2.error) {
           cf = d2.files || [];
@@ -6716,13 +6736,13 @@ async function dlZip() {
 async function dlBin() {
   if (bsy || si < 0) return;
   bsy = true; renderTB();
-  const s = S[si];
+  const index = si, s = S[si];
   try {
     log(t('saves.unmounting_finalize', 'Unmounting to finalize...'));
     await fetch('/api/unmount'); mt = false;
     log(t('file.download_encrypted', 'Downloading encrypted save...'));
     const isPS4 = s.type === 'ps4';
-    const r = await fetch('/api/download_raw?idx=' + si);
+    const r = await fetch('/api/download_raw?idx=' + index + '&path=' + encodeURIComponent(s.path));
     const b = await r.blob();
     const fname = isPS4 ? (s.title_id + '_' + s.save_name + '_enc.zip') : (s.title_id + '_' + s.save_name);
     dl(b, fname);
@@ -7147,10 +7167,10 @@ async function dumpUsb() {
 async function dumpUsbTo(usbNum) {
   if (bsy || si < 0) return;
   bsy = true; renderTB();
-  const s = S[si];
+  const index = si, s = S[si];
   try {
     log(t('export.usb_dump_single', 'Mounting & dumping decrypted {save} to USB {usb}...', {save: s.title_id + '/' + s.save_name, usb: usbNum}));
-    const r = await fetch('/api/dump_usb?idx=' + si + '&usb=' + usbNum);
+    const r = await fetch('/api/dump_usb?idx=' + index + '&path=' + encodeURIComponent(s.path) + '&usb=' + usbNum);
     const d = await r.json();
     if (d.error) throw new Error(garlicError(d.error));
     log(t('export.usb_dumped_single', 'Dumped decrypted save to {path}', {path: d.path}), 'ok');

@@ -6349,7 +6349,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
      /* GET /api/users -> list users with usernames */
      if (strcmp(method, "GET") == 0 && strcmp(url, "/api/users") == 0) {
          DIR *home = opendir("/user/home");
-         char json[2048] = "{\"users\":[";
+         char json[4096] = "{\"users\":[";
          int pos = strlen(json), first = 1;
          if (home) {
              struct dirent *ue;
@@ -6365,11 +6365,14 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                      close(fd);
                  }
                  if (!uname[0]) snprintf(uname, sizeof(uname), "User %s", ue->d_name);
-                 char escaped[sizeof(uname) * 2];
+                 char escaped[sizeof(uname) * 2], account_id[17] = "";
+                 uint64_t aid = 0;
+                 if (get_account_id_for_user(ue->d_name, &aid) == 0)
+                     snprintf(account_id, sizeof(account_id), "%016llX", (unsigned long long)aid);
                  json_escape(uname, escaped, sizeof(escaped));
                  if (!first) json[pos++] = ',';
                  pos += snprintf(json + pos, sizeof(json) - pos,
-                     "{\"id\":\"%s\",\"name\":\"%s\"}", ue->d_name, escaped);
+                     "{\"id\":\"%s\",\"name\":\"%s\",\"account_id\":\"%s\"}", ue->d_name, escaped, account_id);
                  first = 0;
              }
              closedir(home);
@@ -6433,10 +6436,21 @@ static void gs_local_action(int sock, const char *method, const char *url, const
      /* GET /api/mount?idx=N */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/mount", 10) == 0) {
          int idx = -1;
-         char index[32];
+         char index[32], path[MAX_PATH_LEN] = {0};
          if (!url_query_param(url, "idx", index, sizeof(index))) idx = atoi(index);
+         url_query_param(url, "path", path, sizeof(path));
+         if (path[0]) {
+             scan_saves();
+             idx = -1;
+             for (int i = 0; i < g_save_count; i++) {
+                 if (strcmp(g_saves[i].path, path) == 0) {
+                     idx = i;
+                     break;
+                 }
+             }
+         }
          if (idx < 0 || idx >= g_save_count) {
-             http_json(sock, "{\"error\":\"Invalid index\"}"); return;
+             http_json(sock, "{\"error\":\"Selected save was not found after refresh\"}"); return;
          }
 
          if (strstr(url, "&slot=") && (g_mounted || !plugin_slot_matches(&g_saves[idx], url))) {
@@ -6813,15 +6827,27 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
      /* GET /api/download_raw?idx=N -> stream raw save image (no mount needed) */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/download_raw", 17) == 0) {
-         scan_saves();
          int idx = -1;
          char *p = strstr(url, "idx=");
          if (p) idx = atoi(p + 4);
-         if (idx < 0 || idx >= g_save_count) {
-             http_json(sock, "{\"error\":\"Invalid index\"}");
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
+         save_entry_t *s = NULL;
+         scan_saves();
+         if (path[0]) {
+             for (int i = 0; i < g_save_count; i++) {
+                 if (strcmp(g_saves[i].path, path) == 0) {
+                     s = &g_saves[i];
+                     break;
+                 }
+             }
+         } else if (idx >= 0 && idx < g_save_count) {
+             s = &g_saves[idx];
+         }
+         if (!s) {
+             http_json(sock, "{\"error\":\"Selected save was not found after refresh\"}");
              return;
          }
-         save_entry_t *s = &g_saves[idx];
          /* Escalate to read savedata_prospero */
          pid_t rpid = getpid();
          kernel_set_ucred_uid(rpid, 0);
@@ -6927,17 +6953,29 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
      /* GET /api/dump_usb?idx=N&usb=U -> mount, copy decrypted files to USB, unmount */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/dump_usb", 13) == 0) {
-         scan_saves();
          int idx = -1, usb_num = 0;
          char *p = strstr(url, "idx=");
          if (p) idx = atoi(p + 4);
          p = strstr(url, "usb=");
          if (p) usb_num = atoi(p + 4);
          if (usb_num < 0 || usb_num > 7) usb_num = 0;
-         if (idx < 0 || idx >= g_save_count) {
-             http_json(sock, "{\"error\":\"Invalid index\"}"); return;
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
+         save_entry_t *s = NULL;
+         scan_saves();
+         if (path[0]) {
+             for (int i = 0; i < g_save_count; i++) {
+                 if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                     s = &g_saves[i];
+                     break;
+                 }
+             }
+         } else if (idx >= 0 && idx < g_save_count) {
+             s = &g_saves[idx];
          }
-         save_entry_t *s = &g_saves[idx];
+         if (!s) {
+             http_json(sock, "{\"error\":\"Selected save was not found after refresh\"}"); return;
+         }
          if (s->is_usb) {
              http_json(sock, "{\"error\":\"Cannot dump a USB save to USB\"}"); return;
          }

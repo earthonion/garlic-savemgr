@@ -1,6 +1,6 @@
 # Garlic SaveMgr local REST API
 
-This document describes the HTTP API exposed by Garlic SaveMgr 2.0.23 on the PS5. It is generated from the handlers in `src/main.c` and `src/CMP/lifecycle.c`. Update it when those handlers change.
+This document describes the HTTP API exposed by Garlic SaveMgr 2.0.24 on the PS5. It is generated from the handlers in `src/main.c` and `src/CMP/lifecycle.c`. Update it when those handlers change.
 
 For the JavaScript plugin authoring API, see [PLUGINS.md](PLUGINS.md). For the standalone GTA example, see `examples/gta_money.js`.
 
@@ -64,7 +64,7 @@ Cancellation performs native unmount and temporary-file cleanup before returning
 
 | Endpoint | Method | Description |
 | --- | --- | --- |
-| `/api/users` | GET | List console profiles as `{users:[{id,name}]}`. |
+| `/api/users` | GET | List console profiles as `{users:[{id,name,account_id}]}`. The account ID is empty when it cannot be resolved. |
 | `/api/account_current` | GET | Return the foreground profile as `{ok,user_id,user_name,account_id}`. |
 | `/api/saves` | GET | List installed and USB saves. Entries include `title_id`, `save_name`, `path`, `dir`, `title_name`, `type`, `backup`, `usb`, `uid`, and `mtime`. |
 | `/api/usb_list` | GET | List detected USB devices and mount points. |
@@ -76,11 +76,11 @@ Cancellation performs native unmount and temporary-file cleanup before returning
 
 | Endpoint | Method | Description |
 | --- | --- | --- |
-| `/api/mount?idx=N` | GET | Mount the save at index `idx`. Returns title, account, mount path, zeroed-SFO indicators, and a `files` array. |
+| `/api/mount?idx=N&path=<save-path>` | GET | Mount the save identified by its stable path after the native refresh. Returns title, account, mount path, zeroed-SFO indicators, and a `files` array. |
 | `/api/status` | GET | Return `{mounted,mount_point,save_path}`. |
 | `/api/unmount` | GET | Finalize and unmount. Returns `ok` or an error; `already_unmounted` may be true. |
 | `/api/mount_copy?idx=N` | GET | Mount a cleared working copy for creating a save without modifying the original. |
-| `/api/download_raw?idx=N` | GET | Download the raw encrypted image. PS4 output is a ZIP containing the image and key. |
+| `/api/download_raw?idx=N&path=<save-path>` | GET | Download the raw encrypted image identified by its stable path after the native refresh. PS4 output is a ZIP containing the image and key. Index-only requests remain supported for legacy clients. |
 | `/api/download` | GET | Download the mounted save as a decrypted ZIP with geometry metadata where available. |
 
 Mounting by index uses the current `/api/saves` ordering. Re-fetch the list before an operation rather than storing an index indefinitely. A path is a more stable identifier for tools.
@@ -223,7 +223,7 @@ Force mode is a fallback for malformed SFO metadata. It should not replace norma
 
 | Endpoint | Method | Description |
 | --- | --- | --- |
-| `/api/dump_usb?idx=N&usb=N` | GET | Dump one save decrypted to the selected USB device. |
+| `/api/dump_usb?idx=N&path=<save-path>&usb=N` | GET | Dump one save decrypted to the selected USB device, resolving its stable path after the native refresh. |
 | `/api/dump_title_usb?id=<title>&uid=<user-id>&usb=N` | GET | Dump a title’s encrypted images and PS4 keys to USB. |
 | `/api/dump_title_dec_usb?id=<title>&uid=<user-id>&usb=N` | GET | Dump decrypted title folders with valid SFO metadata to USB. |
 | `/api/export_title?id=<title>&uid=<user-id>` | GET | Download an encrypted title ZIP. |
