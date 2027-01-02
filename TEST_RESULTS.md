@@ -239,8 +239,13 @@ SFTP tests were linked against a separately built host BearSSL
 - **53/53 passed (19.1s)** — includes SFTP settings/fingerprint/host-key-reset,
   merged FTP/SFTP card, and progress-label tests.
 
+### PS5 Hardware Validation
+- **Passed** — the v2.0.20 ELF built above was loaded on a real PS5 and the
+  SFTP backup target worked end-to-end (connect/test, backup round-trip,
+  host-key TOFU).
+
 ### Summary
 - PS5 ELF cross-compiled successfully; all host C, Python, sshd-loopback, i18n,
   and Playwright tests pass.
-- Remaining: real PS5 hardware validation (Test SFTP, backup round-trip,
-  host-key TOFU/reset) with this ELF.
+- Real PS5 hardware validation **passed** — the SFTP backup target is complete
+  and verified on console hardware.
