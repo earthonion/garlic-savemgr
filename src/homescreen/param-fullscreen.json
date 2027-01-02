@@ -1,0 +1,12 @@
+{
+  "applicationCategoryType": 66048,
+  "titleId": "GRLC10001",
+  "localizedParameters": {
+    "defaultLanguage": "en-US",
+    "en-US": {
+      "titleName": "Garlic SaveMgr"
+    }
+  },
+  "downloadDataSize": 256,
+  "webAppUri": "http://localhost:8082/"
+}

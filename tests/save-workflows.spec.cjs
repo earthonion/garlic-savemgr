@@ -128,7 +128,7 @@ async function openApp(page, handlers = {}) {
     const url = new URL(route.request().url());
     if (url.pathname === '/' || url.pathname === '/index.html')
       return route.fulfill({ contentType: 'text/html', body: ui });
-    if (url.pathname === '/api/users')
+    if (url.pathname === '/api/users' && !handlers[url.pathname])
       return json(route, { users: [{ id: '18c60ea3', name: 'test-user' }] });
     if (url.pathname === '/api/saves' && !handlers[url.pathname]) return json(route, { saves: [] });
     if (url.pathname === '/api/transfer_begin')
@@ -442,6 +442,37 @@ for (const outcome of ['failure', 'success']) {
   });
 }
 
+test('zeroed param.sfo imports through database regeneration instead of a corruption error', async ({ page }) => {
+  let finishCalls = 0, regenerated = false;
+  await openApp(page, {
+    '/api/import_encrypted': route => json(route, {
+      ok: true, sfo_zeroed: true, title_id: '', dir_name: '', main_title: '', match: true, exists: false,
+    }),
+    '/api/import_finish': route => {
+      finishCalls++;
+      return json(route, finishCalls === 1 ? {sfo_zeroed: true, db_found: true}
+        : {ok: true, title_id: 'PPSA12345', dir_name: 'DATA', main_title: 'Test Game', exists: false});
+    },
+    '/api/db_titles': route => json(route, {titles: [{tid: 'PPSA12345', dir: 'DATA', title: 'Test Game'}]}),
+    '/api/regen_sfo': (route, url) => {
+      expect(url.searchParams.get('title_id')).toBe('PPSA12345');
+      expect(url.searchParams.get('dir_name')).toBe('DATA');
+      regenerated = true;
+      return json(route, {ok: true});
+    },
+  });
+  await page.locator('nav .tab[data-tab="import"]').click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Browse File', exact: true }).click();
+  await (await chooser).setFiles({
+    name: 'sdimg_DATA', mimeType: 'application/octet-stream', buffer: Buffer.from([2, 0]),
+  });
+  await page.locator('.sfo-row').first().click();
+  await expect(page.locator('#log')).toContainText('Import complete: PPSA12345/DATA (new)');
+  expect(regenerated).toBe(true);
+  expect(finishCalls).toBe(2);
+});
+
 test('decrypted folder import passes SFO geometry into PFS creation', async ({ page }) => {
   let geometry = null;
   const uploads = [];
@@ -627,6 +658,53 @@ test('an account ID of zero stops encrypted import before installation', async (
   expect(finished).toBe(false);
 });
 
+test('account mismatch offers the matching profile and retries after switching', async ({page}) => {
+  let finished = 0;
+  await openApp(page, {
+    '/api/users': route => json(route, {users: [
+      {id: '18c60ea3', name: 'current-user', account_id: '00000000000000AA'},
+      {id: 'aabbccdd', name: 'matching-user', account_id: '00000000000000BB'},
+    ]}),
+    '/api/import_encrypted': (route, url) => {
+      const matching = url.searchParams.get('uid') === 'aabbccdd';
+      return json(route, {
+        ok: true, title_id: 'PPSA12345', dir_name: 'DATA', match: matching,
+        save_aid: '00000000000000BB', user_aid: matching ? '00000000000000BB' : '00000000000000AA',
+        exists: false, account_zero: false,
+      });
+    },
+    '/api/import_finish': route => {
+      finished++;
+      return json(route, {ok: true, title_id: 'PPSA12345', dir_name: 'DATA', main_title: 'Test Game', exists: false});
+    },
+  });
+  const importPromise = page.evaluate(() => importEncrypted([new File([new Uint8Array([2, 0])], 'sdimg_DATA')]));
+  await expect(page.locator('#confirmModal')).toContainText('Matching local profile: matching-user');
+  await page.locator('#cmProfile').click();
+  await importPromise;
+  await expect(page.locator('#log')).toContainText('Import complete: PPSA12345/DATA');
+  expect(finished).toBe(1);
+  expect(await page.evaluate(() => curUid)).toBe('aabbccdd');
+});
+
+test('cancelling account mismatch includes the reason in the batch summary', async ({page}) => {
+  await openApp(page, {
+    '/api/users': route => json(route, {users: [
+      {id: '18c60ea3', name: 'current-user', account_id: '00000000000000AA'},
+      {id: 'aabbccdd', name: 'matching-user', account_id: '00000000000000BB'},
+    ]}),
+    '/api/import_encrypted': route => json(route, {
+      ok: true, title_id: 'PPSA12345', dir_name: 'DATA', match: false,
+      save_aid: '00000000000000BB', user_aid: '00000000000000AA', exists: false, account_zero: false,
+    }),
+  });
+  const importPromise = page.evaluate(() => importEncrypted([new File([new Uint8Array([2, 0])], 'sdimg_DATA')]));
+  await page.locator('#cmNo').click();
+  await importPromise;
+  await expect(page.locator('#ct')).toContainText('1 skipped');
+  await expect(page.locator('#ct')).toContainText('this save belongs to matching-user');
+});
+
 test('a malformed mount response releases the temporary mount', async ({page}) => {
   let unmounted = false;
   await openApp(page, {
@@ -659,6 +737,32 @@ test('browser Drive access uses saved OAuth values after the form is masked', as
   await expect(page.locator('#setDriveClientSecret')).toHaveValue('********');
   await page.evaluate(() => testDriveAccess());
   await expect(page.locator('#log')).toContainText('Drive auth can access folder: Test folder');
+});
+
+test('homescreen shortcut installs only after the settings button is clicked', async ({page}) => {
+  const requests = [];
+  await openApp(page, {
+    '/api/settings/cloud': route => json(route, {config: {ftp: {}, google_drive: {}}}),
+    '/api/homescreen/install': route => {
+      requests.push({
+        method: route.request().method(),
+        local: route.request().headers()['x-garlic-local'],
+        mode: new URL(route.request().url()).searchParams.get('mode'),
+      });
+      return json(route, {ok: true, message: 'Homescreen shortcut installed'});
+    },
+  });
+  await page.locator('nav .tab[data-tab="settings"]').click();
+  const button = page.locator('#installHomescreen');
+  await expect(button).toBeVisible();
+  await expect(page.locator('#homescreenMode')).toHaveValue('webkit');
+  await expect(page.locator('#homescreenMode option[value="fullscreen"]')).toBeDisabled();
+  expect(requests).toEqual([]);
+  await button.click();
+  await expect(page.locator('#homescreenStatus')).toHaveText('Homescreen shortcut installed');
+  expect(requests).toEqual([
+    {method: 'POST', local: '1', mode: 'webkit'},
+  ]);
 });
 
 test('automatic-backup format defaults to encrypted and survives save', async ({ page }) => {
@@ -804,6 +908,47 @@ test('title backup, export, dump and delete actions use the selected console use
   }
 });
 
+test('TV USB import opens a dedicated window with every USB title and save', async ({page}) => {
+  const usbSaves = [
+    {title_id: 'PPSA00001', title_name: 'First Game', save_name: 'sdimg_A', uid: '18c60ea3', type: 'ps5', usb: true, path: '/mnt/usb0/first/A'},
+    {title_id: 'PPSA00001', title_name: 'First Game', save_name: 'sdimg_B', uid: '18c60ea3', type: 'ps5', usb: true, path: '/mnt/usb0/first/B'},
+    {title_id: 'PPSA00002', title_name: 'Second Game', save_name: 'sdimg_C', uid: 'aabbccdd', type: 'ps4', usb: true, path: '/mnt/usb0/second/C'},
+  ];
+  await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', {
+    value: 'Mozilla/5.0 (PlayStation 5) AppleWebKit/605.1.15', configurable: true,
+  }));
+  await openApp(page, {
+    '/api/saves': route => json(route, {saves: usbSaves}),
+  });
+  await page.locator('nav .tab[data-tab="import"]').click();
+  await page.locator('.tv-shortcuts button').filter({hasText: 'Import from USB'}).click();
+  await expect(page.locator('.usb-import-page')).toBeVisible();
+  await expect(page.locator('nav .tab[data-tab="import"]')).toHaveClass(/active/);
+  await expect(page.locator('#usbImportList .usb-import-row')).toHaveCount(3);
+  await expect(page.locator('#usbImportList')).toContainText('First Game');
+  await expect(page.locator('#usbImportList')).toContainText('Second Game');
+  await expect(page.locator('#usbImportList')).toContainText('sdimg_A');
+  await expect(page.locator('#usbImportList')).toContainText('sdimg_B');
+  await expect(page.locator('#usbImportList')).toContainText('sdimg_C');
+});
+
+test('desktop USB import opens the dedicated window instead of Browse', async ({page}) => {
+  const usbSaves = [
+    {title_id: 'PPSA00001', title_name: 'Desktop Game', save_name: 'sdimg_A', uid: '18c60ea3', type: 'ps5', usb: true, path: '/mnt/usb0/first/A'},
+    {title_id: 'PPSA00002', title_name: 'Other Game', save_name: 'sdimg_C', uid: 'aabbccdd', type: 'ps4', usb: true, path: '/mnt/usb0/second/C'},
+  ];
+  await openApp(page, {
+    '/api/saves': route => json(route, {saves: usbSaves}),
+  });
+  await page.locator('nav .tab[data-tab="import"]').click();
+  await page.locator('.import-sources button').filter({hasText: 'Import from USB'}).click();
+  await expect(page.locator('.usb-import-page')).toBeVisible();
+  await expect(page.locator('nav .tab[data-tab="import"]')).toHaveClass(/active/);
+  await expect(page.locator('#usbImportList .usb-import-row')).toHaveCount(2);
+  await expect(page.locator('#usbImportList')).toContainText('Desktop Game');
+  await expect(page.locator('#usbImportList')).toContainText('Other Game');
+});
+
 test('USB saves show source profile labels and import all stays within one profile', async ({ page }) => {
   const imports = [];
   const usbSaves = [
@@ -861,6 +1006,80 @@ test('USB saves show source profile labels and import all stays within one profi
   expect(imports).toEqual([
     { idx: '2', uid: 'aabbccdd' },
     { idx: '0', uid: 'aabbccdd' },
+  ]);
+});
+
+test('cloud backup keeps the selected save identity when list indexes change', async ({page}) => {
+  const selectedPath = '/user/home/18c60ea3/savedata_prospero/PPSA32785/sdimg_SAVEDATA00';
+  const requests = [];
+  await openApp(page, {
+    '/api/settings/cloud': route => json(route, {config: {provider: 'ftp'}}),
+    '/api/cloud/upload': (route, url) => {
+      requests.push({idx: url.searchParams.get('idx'), path: url.searchParams.get('path')});
+      return json(route, {ok: true});
+    },
+  });
+  const packageUrl = await page.evaluate(async selectedPath => {
+    S = [
+      {title_id: 'PPSA32785', save_name: 'sdimg_SAVEDATA00', uid: '18c60ea3', type: 'ps5', usb: false, path: selectedPath},
+      {title_id: 'PPSA24191', save_name: 'sdimg_SAVESERVICE-LINE-0-1Slot', uid: '18c60ea3', type: 'ps5', usb: false, path: '/user/home/18c60ea3/savedata_prospero/PPSA24191/sdimg_SAVESERVICE-LINE-0-1Slot'},
+    ];
+    let packageUrl = '';
+    googleDriveBackup = async url => { packageUrl = url; return false; };
+    await cloudBackupSave(0);
+    return packageUrl;
+  }, selectedPath);
+  const packaged = new URL(packageUrl, 'http://savemgr.local');
+  expect(packaged.searchParams.get('path')).toBe(selectedPath);
+  expect(requests).toEqual([{idx: '0', path: selectedPath}]);
+});
+
+test('encrypted download keeps the selected path when the index changes during unmount', async ({page}) => {
+  const selectedPath = '/user/home/18c60ea3/savedata_prospero/PPSA32785/sdimg_SAVEDATA00';
+  let request;
+  await openApp(page, {
+    '/api/unmount': route => {
+      return page.evaluate(() => { si = 1; }).then(() => json(route, {ok: true}));
+    },
+    '/api/download_raw': (route, url) => {
+      request = {idx: url.searchParams.get('idx'), path: url.searchParams.get('path')};
+      return route.fulfill({contentType: 'application/octet-stream', body: 'raw-save'});
+    },
+  });
+  await page.evaluate(selectedPath => {
+    S = [
+      {title_id: 'PPSA32785', save_name: 'sdimg_SAVEDATA00', type: 'ps5', usb: false, path: selectedPath},
+      {title_id: 'PPSA24191', save_name: 'sdimg_SAVESERVICE-LINE-0-1Slot', type: 'ps5', usb: false, path: '/user/home/18c60ea3/savedata_prospero/PPSA24191/sdimg_SAVESERVICE-LINE-0-1Slot'},
+    ];
+    si = 0;
+    dl = () => {};
+    return dlBin();
+  }, selectedPath);
+  expect(request).toEqual({idx: '0', path: selectedPath});
+});
+
+test('mount and USB dump requests include the selected stable path', async ({page}) => {
+  const selectedPath = '/user/home/18c60ea3/savedata_prospero/PPSA32785/sdimg_SAVEDATA00';
+  const requests = [];
+  await openApp(page, {
+    '/api/mount': (route, url) => {
+      requests.push({endpoint: 'mount', idx: url.searchParams.get('idx'), path: url.searchParams.get('path')});
+      return json(route, {title_id: 'PPSA32785', files: []});
+    },
+    '/api/dump_usb': (route, url) => {
+      requests.push({endpoint: 'dump', idx: url.searchParams.get('idx'), path: url.searchParams.get('path')});
+      return json(route, {ok: true, path: '/mnt/usb0/PS5/SAVEDATA/GARLIC'});
+    },
+  });
+  await page.evaluate(async selectedPath => {
+    S = [{title_id: 'PPSA32785', save_name: 'sdimg_SAVEDATA00', type: 'ps5', usb: false, path: selectedPath}];
+    await mountBrw(0);
+    si = 0;
+    await dumpUsbTo(0);
+  }, selectedPath);
+  expect(requests).toEqual([
+    {endpoint: 'mount', idx: '0', path: selectedPath},
+    {endpoint: 'dump', idx: '0', path: selectedPath},
   ]);
 });
 
@@ -1180,7 +1399,7 @@ for (const width of [390, 1366]) {
     });
     const dialog = page.locator('#shutdownDialog');
     const open = async () => {
-      if (width < 1221) await page.locator('.hamburger').click();
+      if (width < 1440) await page.locator('.hamburger').click();
       await page.locator('.shut:visible').click();
       await expect(dialog).toBeVisible();
       await expect(page.locator('#shutdownDismiss')).toBeFocused();

@@ -26,6 +26,7 @@
  #include <arpa/inet.h>
  #include <netdb.h>
  #include <sys/select.h>
+ #include <sys/syscall.h>
  #include <dlfcn.h>
  #include <pthread.h>
 
@@ -52,6 +53,7 @@
  #include "CMP/sftp.h"
  #include "gdrive_direct.h"
 #include "garlicsaves.h"
+#include "homescreen_shortcut.h"
 #ifndef GARLIC_VERSION
 #define GARLIC_VERSION "unversioned"
 #endif
@@ -3024,6 +3026,25 @@ static int cloud_drive_progress(uint64_t sent, uint64_t total, void *user) {
      return 0;
  }
 
+ static int jsav_upload_name(const char *name) {
+     const char *base = strrchr(name, '/');
+     base = base ? base + 1 : name;
+     if (!strcmp(base, "memory.dat")) return 1;
+     if (strlen(base) != 8 || memcmp(base, "SARC", 4)) return 0;
+     for (int i = 4; i < 8; i++) if (base[i] < '0' || base[i] > '9') return 0;
+     return 1;
+ }
+
+ static void jsav_upload_restore(const char *backup, const char *path, const char *title) {
+     struct stat info;
+     if (stat(backup, &info) == 0 && copy_file(backup, path) < 0)
+         logprintf("[GarlicMgr] Failed to restore the original JSAV after an upload error\n");
+     char error[256] = {0};
+     if (second_layer_pack_mount(g_mount_point, title, error, sizeof(error)) < 0)
+         logprintf("[GarlicMgr] Failed to restore encrypted JSAV metadata: %s\n", error);
+     unlink(backup);
+ }
+
  static int pack_mounted_layer(int sock, const char *title) {
      if (normalize_fresh_legacy_sfo() < 0) {
          http_json(sock,"{\"error\":\"Cannot update param.sfo for the resized save image\"}");
@@ -3981,15 +4002,25 @@ static int cloud_collect_title_files(const char *title_id, const char *uid, zip_
      return 0;
  }
 
- static int cloud_package_single(int idx, char *iobuf, mem_buf_t *out,
+ static int cloud_package_single(int idx, const char *path, char *iobuf, mem_buf_t *out,
                                  char *filename, size_t filename_sz,
                                  char *err, size_t err_sz) {
      scan_saves();
-     if (idx < 0 || idx >= g_save_count || g_saves[idx].is_usb) {
-         snprintf(err, err_sz, "Invalid system save index");
+     save_entry_t *s = NULL;
+     if (path && path[0]) {
+         for (int i = 0; i < g_save_count; i++) {
+             if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                 s = &g_saves[i];
+                 break;
+             }
+         }
+     } else if (idx >= 0 && idx < g_save_count && !g_saves[idx].is_usb) {
+         s = &g_saves[idx];
+     }
+     if (!s) {
+         snprintf(err, err_sz, "Selected system save was not found after refresh");
          return -1;
      }
-     save_entry_t *s = &g_saves[idx];
      zip_file_t files[2];
      char names[2][512];
      char bin_path[MAX_PATH_LEN] = {0};
@@ -5043,13 +5074,15 @@ static int auto_get_running_title(char *title_id, size_t title_sz, int *out_app_
      int hlen = snprintf(hdr, sizeof(hdr),
          "HTTP/1.1 %s\r\n"
          "Content-Type: %s\r\n"
+         "%s"
          "Content-Length: %d\r\n"
          "Access-Control-Allow-Origin: *\r\n"
          "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
          "Access-Control-Allow-Headers: Content-Type, X-Garlic-Transfer\r\n"
          "Connection: close\r\n"
          "\r\n",
-         status_line, content_type, body_len);
+         status_line, content_type,
+         strcmp(content_type, "text/html") == 0 ? "Cache-Control: no-store\r\n" : "", body_len);
      send(sock, hdr, hlen, 0);
      if (body && body_len > 0) {
          int off = 0;
@@ -5605,18 +5638,31 @@ static void gs_local_response(int sock, const char *status, const char *body);
          http_json(sock, "{\"error\":\"Only encrypted cloud backups are supported in Phase 1\"}");
          return;
      }
+     char path[MAX_PATH_LEN] = {0};
+     url_query_param(url, "path", path, sizeof(path));
 
      save_entry_t save;
      memset(&save, 0, sizeof(save));
+     int found = 0;
      pthread_mutex_lock(&g_mtx);
      scan_saves();
-     if (idx < 0 || idx >= g_save_count || g_saves[idx].is_usb) {
-         pthread_mutex_unlock(&g_mtx);
-         http_json(sock, "{\"error\":\"Invalid system save index\"}");
+     if (path[0]) {
+         for (int i = 0; i < g_save_count; i++) {
+             if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                 save = g_saves[i];
+                 found = 1;
+                 break;
+             }
+         }
+     } else if (idx >= 0 && idx < g_save_count && !g_saves[idx].is_usb) {
+         save = g_saves[idx];
+         found = 1;
+     }
+     pthread_mutex_unlock(&g_mtx);
+     if (!found) {
+         http_json(sock, "{\"error\":\"Selected system save was not found after refresh\"}");
          return;
      }
-     save = g_saves[idx];
-     pthread_mutex_unlock(&g_mtx);
 
      cloud_job_args_t *job = calloc(1, sizeof(*job));
      if (!job) { http_json(sock, "{\"error\":\"Out of memory\"}"); return; }
@@ -5693,7 +5739,15 @@ static int gs_local_request(int sock, const char *req) {
     if (getsockname(sock, (struct sockaddr *)&addr, &len) != 0 ||
         !inet_ntop(AF_INET, &addr.sin_addr, ip, sizeof(ip))) return 0;
     snprintf(origin, sizeof(origin), "\r\nOrigin: http://%s:%d\r\n", ip, PORT);
-    return strcasestr(req, origin) && strcasestr(req, "\r\nX-Garlic-Local: 1\r\n");
+    if (!strcasestr(req, "\r\nX-Garlic-Local: 1\r\n")) return 0;
+    if (strcasestr(req, origin)) return 1;
+    /* The on-console browser uses localhost, while getsockname returns its
+     * numeric loopback address. Accept that alias only on a loopback socket. */
+    if (ntohl(addr.sin_addr.s_addr) == INADDR_LOOPBACK) {
+        snprintf(origin, sizeof(origin), "\r\nOrigin: http://localhost:%d\r\n", PORT);
+        return strcasestr(req, origin) != NULL;
+    }
+    return 0;
 }
 
 static void gs_local_response(int sock, const char *status, const char *body) {
@@ -6018,6 +6072,44 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          if (iobuf) {
              cloud_handle_settings_post(sock, iobuf, req, n);
              free(iobuf);
+         }
+         close(sock);
+         return NULL;
+     }
+
+     if (strcmp(method, "POST") == 0 && strncmp(url, "/api/homescreen/install", 23) == 0) {
+         if (!gs_local_request(sock, req)) {
+             gs_local_response(sock, "403 Forbidden", "{\"error\":\"Use the PS5 web interface.\"}");
+             close(sock);
+             return NULL;
+         }
+         char mode[16] = {0};
+         url_query_param(url, "mode", mode, sizeof(mode));
+         if (mode[0] && strcmp(mode, "webkit") && strcmp(mode, "fullscreen")) {
+             gs_local_response(sock, "400 Bad Request", "{\"error\":\"Invalid homescreen mode\"}");
+             close(sock);
+             return NULL;
+         }
+         int fullscreen = strcmp(mode, "fullscreen") == 0;
+         if (fullscreen) {
+             gs_local_response(sock, "400 Bad Request", "{\"error\":\"Fullscreen requires HTTPS. Use WebKit mode for http://localhost:8082/.\"}");
+             close(sock);
+             return NULL;
+         }
+         char error[256], escaped[512], body[640];
+         notify("Installing Garlic SaveMgr homescreen shortcut");
+         pthread_mutex_lock(&g_mtx);
+         int result = homescreen_shortcut_install(fullscreen, error, sizeof(error));
+         pthread_mutex_unlock(&g_mtx);
+         if (result) {
+             logprintf("[GarlicMgr] Homescreen shortcut installation failed: %s\n", error);
+             notify("Homescreen shortcut installation failed");
+             json_escape(error, escaped, sizeof(escaped));
+             snprintf(body, sizeof(body), "{\"error\":\"%s\"}", escaped);
+             gs_local_response(sock, "500 Internal Server Error", body);
+         } else {
+             notify("Garlic SaveMgr homescreen shortcut installed");
+             gs_local_response(sock, "200 OK", "{\"ok\":true,\"message\":\"Homescreen shortcut installed\"}");
          }
          close(sock);
          return NULL;
@@ -6576,7 +6668,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
      /* GET /api/users -> list users with usernames */
      if (strcmp(method, "GET") == 0 && strcmp(url, "/api/users") == 0) {
          DIR *home = opendir("/user/home");
-         char json[2048] = "{\"users\":[";
+         char json[4096] = "{\"users\":[";
          int pos = strlen(json), first = 1;
          if (home) {
              struct dirent *ue;
@@ -6592,11 +6684,14 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                      close(fd);
                  }
                  if (!uname[0]) snprintf(uname, sizeof(uname), "User %s", ue->d_name);
-                 char escaped[sizeof(uname) * 2];
+                 char escaped[sizeof(uname) * 2], account_id[17] = "";
+                 uint64_t aid = 0;
+                 if (get_account_id_for_user(ue->d_name, &aid) == 0)
+                     snprintf(account_id, sizeof(account_id), "%016llX", (unsigned long long)aid);
                  json_escape(uname, escaped, sizeof(escaped));
                  if (!first) json[pos++] = ',';
                  pos += snprintf(json + pos, sizeof(json) - pos,
-                     "{\"id\":\"%s\",\"name\":\"%s\"}", ue->d_name, escaped);
+                     "{\"id\":\"%s\",\"name\":\"%s\",\"account_id\":\"%s\"}", ue->d_name, escaped, account_id);
                  first = 0;
              }
              closedir(home);
@@ -6660,10 +6755,21 @@ static void gs_local_action(int sock, const char *method, const char *url, const
      /* GET /api/mount?idx=N */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/mount", 10) == 0) {
          int idx = -1;
-         char index[32];
+         char index[32], path[MAX_PATH_LEN] = {0};
          if (!url_query_param(url, "idx", index, sizeof(index))) idx = atoi(index);
+         url_query_param(url, "path", path, sizeof(path));
+         if (path[0]) {
+             scan_saves();
+             idx = -1;
+             for (int i = 0; i < g_save_count; i++) {
+                 if (strcmp(g_saves[i].path, path) == 0) {
+                     idx = i;
+                     break;
+                 }
+             }
+         }
          if (idx < 0 || idx >= g_save_count) {
-             http_json(sock, "{\"error\":\"Invalid index\"}"); return;
+             http_json(sock, "{\"error\":\"Selected save was not found after refresh\"}"); return;
          }
 
          if (strstr(url, "&slot=") && (g_mounted || !plugin_slot_matches(&g_saves[idx], url))) {
@@ -7040,15 +7146,27 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
      /* GET /api/download_raw?idx=N -> stream raw save image (no mount needed) */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/download_raw", 17) == 0) {
-         scan_saves();
          int idx = -1;
          char *p = strstr(url, "idx=");
          if (p) idx = atoi(p + 4);
-         if (idx < 0 || idx >= g_save_count) {
-             http_json(sock, "{\"error\":\"Invalid index\"}");
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
+         save_entry_t *s = NULL;
+         scan_saves();
+         if (path[0]) {
+             for (int i = 0; i < g_save_count; i++) {
+                 if (strcmp(g_saves[i].path, path) == 0) {
+                     s = &g_saves[i];
+                     break;
+                 }
+             }
+         } else if (idx >= 0 && idx < g_save_count) {
+             s = &g_saves[idx];
+         }
+         if (!s) {
+             http_json(sock, "{\"error\":\"Selected save was not found after refresh\"}");
              return;
          }
-         save_entry_t *s = &g_saves[idx];
          /* Escalate to read savedata_prospero */
          pid_t rpid = getpid();
          kernel_set_ucred_uid(rpid, 0);
@@ -7154,17 +7272,29 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
      /* GET /api/dump_usb?idx=N&usb=U -> mount, copy decrypted files to USB, unmount */
      if (strcmp(method, "GET") == 0 && strncmp(url, "/api/dump_usb", 13) == 0) {
-         scan_saves();
          int idx = -1, usb_num = 0;
          char *p = strstr(url, "idx=");
          if (p) idx = atoi(p + 4);
          p = strstr(url, "usb=");
          if (p) usb_num = atoi(p + 4);
          if (usb_num < 0 || usb_num > 7) usb_num = 0;
-         if (idx < 0 || idx >= g_save_count) {
-             http_json(sock, "{\"error\":\"Invalid index\"}"); return;
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
+         save_entry_t *s = NULL;
+         scan_saves();
+         if (path[0]) {
+             for (int i = 0; i < g_save_count; i++) {
+                 if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                     s = &g_saves[i];
+                     break;
+                 }
+             }
+         } else if (idx >= 0 && idx < g_save_count) {
+             s = &g_saves[idx];
          }
-         save_entry_t *s = &g_saves[idx];
+         if (!s) {
+             http_json(sock, "{\"error\":\"Selected save was not found after refresh\"}"); return;
+         }
          if (s->is_usb) {
              http_json(sock, "{\"error\":\"Cannot dump a USB save to USB\"}"); return;
          }
@@ -7497,10 +7627,12 @@ static void gs_local_action(int sock, const char *method, const char *url, const
          int idx = -1;
          char *p = strstr(url, "idx=");
          if (p) idx = atoi(p + 4);
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
 
          mem_buf_t pkg;
          char filename[256], err[256] = {0};
-         if (cloud_package_single(idx, iobuf, &pkg, filename, sizeof(filename), err, sizeof(err)) < 0) {
+         if (cloud_package_single(idx, path, iobuf, &pkg, filename, sizeof(filename), err, sizeof(err)) < 0) {
              char eesc[512], json[768];
              json_escape(err, eesc, sizeof(eesc));
              snprintf(json, sizeof(json), "{\"error\":\"%s\"}", eesc);
@@ -7560,16 +7692,33 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              return;
          }
 
+         char path[MAX_PATH_LEN] = {0};
+         url_query_param(url, "path", path, sizeof(path));
+         save_entry_t save;
+         memset(&save, 0, sizeof(save));
+         int found = 0;
          scan_saves();
-         if (idx < 0 || idx >= g_save_count || g_saves[idx].is_usb) {
-             http_json(sock, "{\"error\":\"Invalid system save index\"}");
+         if (path[0]) {
+             for (int i = 0; i < g_save_count; i++) {
+                 if (!g_saves[i].is_usb && strcmp(g_saves[i].path, path) == 0) {
+                     save = g_saves[i];
+                     found = 1;
+                     break;
+                 }
+             }
+         } else if (idx >= 0 && idx < g_save_count && !g_saves[idx].is_usb) {
+             save = g_saves[idx];
+             found = 1;
+         }
+         if (!found) {
+             http_json(sock, "{\"error\":\"Selected system save was not found after refresh\"}");
              return;
          }
 
          cloud_job_args_t *job = calloc(1, sizeof(*job));
          if (!job) { http_json(sock, "{\"error\":\"Out of memory\"}"); return; }
          job->is_title = 0;
-         job->save = g_saves[idx];
+         job->save = save;
 
          char err[256] = {0};
          if (cloud_start_job(job, err, sizeof(err)) < 0) {
@@ -8300,8 +8449,38 @@ static void gs_local_action(int sock, const char *method, const char *url, const
              *slash = 0; mkdir(filepath, 0777); chown(filepath,owner,0); *slash = '/'; slash++;
          }
 
+         char title[16], backup[MAX_PATH_LEN];
+         snprintf(backup, sizeof(backup), "/data/save_files/_jsav_upload_backup");
+         int jsav = mounted_title_id(title) == 0 && second_layer_handles_title(title) && jsav_upload_name(fname);
+         if (jsav) {
+             char sidecar[MAX_PATH_LEN];
+             snprintf(sidecar, sizeof(sidecar), "%s/chives.dat", g_mount_point);
+             struct stat sidecar_info;
+             if (stat(sidecar, &sidecar_info) < 0) {
+                 char error[256] = {0};
+                 if (second_layer_unpack_export(g_mount_point, title, error, sizeof(error)) < 0) {
+                     char escaped[512], json[768];
+                     chives_escape(error, escaped, sizeof(escaped));
+                     snprintf(json, sizeof(json), "{\"error\":\"Cannot prepare JSAV metadata: %s\"}", escaped);
+                     http_json(sock, json);
+                     return;
+                 }
+             }
+             struct stat original;
+             if (stat(filepath, &original) < 0 || !S_ISREG(original.st_mode)) {
+                 http_json(sock, "{\"error\":\"The mounted JSAV original is missing\"}");
+                 return;
+             }
+             if (copy_file(filepath, backup) < 0) {
+                 jsav_upload_restore(backup, filepath, title);
+                 http_json(sock, "{\"error\":\"Cannot back up the mounted JSAV original\"}");
+                 return;
+             }
+         }
+
          int fd = open(filepath, O_CREAT | O_WRONLY | O_TRUNC, 0777);
          if (fd < 0) {
+             if (jsav) jsav_upload_restore(backup, filepath, title);
              http_json(sock, "{\"error\":\"Cannot create file in mounted save\"}");
              return;
          }
@@ -8348,12 +8527,14 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                  (long long)progress.actual_size,progress.last_write_offset,
                  progress.last_write_request,(long long)progress.last_write_result,
                  native_diag.kind,native_diag.line,native_diag.fresh ? "true" : "false",log_error);
-             unlink(filepath);
+             if (jsav) jsav_upload_restore(backup, filepath, title);
+             if (!jsav) unlink(filepath);
              http_json(sock,json); return;
          }
          if (chown(filepath,owner,0) < 0) {
              free(log_before.bytes);
-             unlink(filepath);
+             if (jsav) jsav_upload_restore(backup, filepath, title);
+             if (!jsav) unlink(filepath);
              http_json(sock,"{\"error\":\"Cannot assign save file ownership\"}"); return;
          }
          free(log_before.bytes);
@@ -8362,6 +8543,13 @@ static void gs_local_action(int sock, const char *method, const char *url, const
                         fname,progress.sync_warning);
          logprintf("[GarlicMgr] %s: buffered upload complete, bytes=%zu writes=%zu block=%u\n",
                    fname,progress.written,progress.write_calls,GARLIC_UPLOAD_BLOCK);
+         if (jsav) {
+             if (pack_mounted_layer(sock, title) < 0) {
+                 jsav_upload_restore(backup, filepath, title);
+                 return;
+             }
+             unlink(backup);
+         }
 
          char json[1280], escaped_name[1024];
          chives_escape(fname,escaped_name,sizeof(escaped_name));
@@ -11056,6 +11244,7 @@ static void gs_local_action(int sock, const char *method, const char *url, const
 
 /* ── Main ───────────────────────────────────────────────────────── */
  int main(void) {
+     syscall(SYS_thr_set_name, -1, "garlic-savemgr.elf");
      /* Keep job IDs distinct across normal payload restarts as well. */
      struct timespec transfer_seed;
      if(clock_gettime(CLOCK_MONOTONIC,&transfer_seed)==0)

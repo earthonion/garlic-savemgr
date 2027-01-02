@@ -11,7 +11,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -60,6 +62,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SaveApp(vm: ManagerModel) {
     val snackbar = remember { SnackbarHostState() }
+    val libraryState = rememberLazyListState()
+    val expandedGames = remember(vm.console, vm.profile, vm.platform, vm.source, vm.search) {
+        mutableStateMapOf<String, Boolean>()
+    }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         vm.pending?.let { vm.download(it, uri) }
     }
@@ -95,7 +101,7 @@ private fun SaveApp(vm: ManagerModel) {
                 when {
                     vm.selected != null -> Details(vm, vm.selected!!)
                     vm.tool != null -> ToolScreen(vm, vm.tool!!)
-                    vm.tab == Tab.Library -> LibraryScreen(vm)
+                    vm.tab == Tab.Library -> LibraryScreen(vm, libraryState, expandedGames)
                     vm.tab == Tab.Tools -> Tools(vm)
                     vm.tab == Tab.Online -> Online(vm)
                     else -> Settings(vm)
@@ -278,32 +284,63 @@ private fun Search(value: String, onChange: (String) -> Unit, hint: String) {
 }
 
 @Composable
-private fun LibraryScreen(vm: ManagerModel) {
-    val list = vm.library.saves.filter { save ->
-        save.user == vm.profile!!.id && (vm.platform == "All" || save.platform == vm.platform) &&
-            (vm.source == "All" || save.source == vm.source) &&
-            listOf(save.title, save.titleId, save.name).any { it.contains(vm.search, ignoreCase = true) }
-    }.sortedBy { it.title.lowercase() }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Title("My saves")
-        Spacer(Modifier.weight(1f))
-        IconButton(onClick = vm::refresh) { Icon(Icons.Rounded.Refresh, "Refresh saves", tint = Accent) }
+private fun LibraryScreen(vm: ManagerModel, state: LazyListState, expanded: MutableMap<String, Boolean>) {
+    val games = remember(vm.library, vm.profile, vm.platform, vm.source, vm.search) {
+        vm.library.games(vm.profile!!.id, vm.platform, vm.source, vm.search)
     }
-    Search(vm.search, { vm.search = it }, "Game, title ID or slot")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("All", "PS5", "PS4").forEach { option ->
-            FilterChip(vm.platform == option, { vm.platform = option }, label = { Text(option) })
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
+        item(key = "heading") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Title("My saves")
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = vm::refresh) { Icon(Icons.Rounded.Refresh, "Refresh saves", tint = Accent) }
+            }
         }
-        listOf("Console", "USB", "Backup").forEach { option ->
-            FilterChip(vm.source == option, { vm.source = if (vm.source == option) "All" else option }, label = { Text(option) })
+        item(key = "search") { Search(vm.search, { vm.search = it }, "Game, title ID or slot") }
+        item(key = "filters") {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("All", "PS5", "PS4").forEach { option ->
+                    FilterChip(vm.platform == option, { vm.platform = option }, label = { Text(option) })
+                }
+                listOf("Console", "USB", "Backup").forEach { option ->
+                    FilterChip(vm.source == option, { vm.source = if (vm.source == option) "All" else option },
+                        label = { Text(option) })
+                }
+            }
         }
-    }
-    Text("${list.size} saves", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-        if (list.isEmpty()) item { Caption("No saves match this profile and filter.") }
-        items(list, key = { it.index }) { save ->
-            Tile(Icons.AutoMirrored.Rounded.List, save.title, "${save.platform} · ${save.source} · ${save.name.removePrefix("sdimg_")}") {
-                vm.open(save)
+        item(key = "count") {
+            val count = games.sumOf { it.saves.size }
+            Caption(if (count == 1) "1 save" else "$count saves")
+        }
+        if (games.isEmpty()) item { Caption("No saves match this profile and filter.") }
+        for (group in games) {
+            val open = expanded[group.key] ?: vm.search.isNotBlank()
+            item(key = "game:${group.key}") {
+                val game = group.game
+                val count = group.saves.size
+                val slots = if (count == 1) "1 save" else "$count saves"
+                Surface(onClick = { expanded[group.key] = !open }, color = Panel,
+                    shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Info(game.title, "${game.platform} · ${game.titleId} · $slots")
+                        Icon(if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            if (open) "Collapse saves" else "Expand saves", tint = Accent)
+                    }
+                }
+            }
+            if (open) {
+                items(group.saves, key = { "save:${it.index}" }) { save ->
+                    Box(Modifier.padding(start = 16.dp)) {
+                        Tile(Icons.AutoMirrored.Rounded.List, save.name.removePrefix("sdimg_"), save.source) {
+                            vm.open(save)
+                        }
+                    }
+                }
             }
         }
     }

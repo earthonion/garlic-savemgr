@@ -31,6 +31,31 @@ class ManagerTest {
         assertEquals("CUSA00001", filtered.first().title)
     }
 
+    @Test fun libraryGroupsMatchingSlotsWithoutLosingConsoleIndexes() {
+        val first = Save(4, "Game", "PPSA00001", "sdimg_Auto", "one", "PS5", false, false)
+        val library = Library(emptyList(), listOf(
+            first,
+            first.copy(index = 5, user = "two"),
+            first.copy(index = 6, titleId = "PPSA00002"),
+            first.copy(index = 7, platform = "PS4"),
+            first.copy(index = 8, name = "sdimg_Manual", usb = true),
+            first.copy(index = 9, backup = true)
+        ))
+        val groups = library.games("one", "All", "All", "")
+        assertEquals(3, groups.size)
+        assertEquals(listOf(4, 8, 9), groups.single { it.game == first }.saves.map { it.index })
+        assertEquals(8, library.games("one", "PS5", "USB", "manual").single().game.index)
+        assertEquals(9, library.games("one", "All", "Backup", "ppsa00001").single().game.index)
+        assertEquals(5, library.games("two", "All", "All", "GAME").single().game.index)
+        assertTrue(library.games("one", "PS4", "USB", "").isEmpty())
+    }
+
+    @Test fun missingTitleIdsDoNotMergeUnrelatedSlots() {
+        val slot = Save(0, "Unknown", "", "Slot", "one", "PS5", false, false)
+        val library = Library(emptyList(), listOf(slot, slot.copy(index = 1)))
+        assertEquals(2, library.games("one", "All", "All", "").size)
+    }
+
     @Test fun jsonErrorsAndCloudPaths() {
         assertThrows(java.io.IOException::class.java) { JSONObject("""{"error":"No save mounted"}""").check() }
         assertThrows(java.io.IOException::class.java) { JSONObject("""{"ok":false}""").check() }

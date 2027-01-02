@@ -2,6 +2,8 @@
 
 PS5 save decrypt/encrypt/browse with embedded web UI.
 
+See [API.md](API.md) for the local REST API and [PLUGINS.md](PLUGINS.md) for the JavaScript plugin API.
+
 ## Usage
 
 1. Send `garlic-savemgr.elf` to elfldr
@@ -13,8 +15,9 @@ The interface follows your browser's language preferences. Choose a language und
 ## Android app
 
 [GarlicSaveMgr for Android](android/README.md) connects to a running SaveMgr
-instance on your PS5. Use the [Android release](https://github.com/earthonion/garlic-savemgr/releases/tag/android-v2.0.2)
-to install the app on Android 10 or newer.
+instance on your PS5. Download the Android APK and PS5 ELF from the
+[same release](https://github.com/earthonion/garlic-savemgr/releases/latest).
+The app requires Android 10 or newer.
 
 ## Save editor plugins
 
