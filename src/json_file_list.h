@@ -6,6 +6,12 @@
 #include <sys/stat.h>
 #include "json_escape.h"
 
+/* Callers define MAX_PATH_LEN before including (main.c, tests); fall back so
+ * the header also compiles standalone. */
+#ifndef MAX_PATH_LEN
+#define MAX_PATH_LEN 1024
+#endif
+
 /* Use the same traversal for sizing and writing. Only emit a separator
  * when an entry is present, including the first child of a directory. */
 static int json_list_dir(char *out, size_t max, const char *base, const char *prefix) {
