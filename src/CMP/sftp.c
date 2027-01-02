@@ -458,16 +458,17 @@ void sftp_exchange_hash(unsigned char out[32], const char *v_c, const char *v_s,
 }
 
 int sftp_derive_hash(const unsigned char *k, size_t klen,
-                     const unsigned char *H, unsigned char letter,
+                     const unsigned char *H, const unsigned char *session_id,
+                     unsigned char letter,
                      unsigned char *out, size_t out_len) {
-    if (!k || !H || !out || out_len > 32) return -1;
+    if (!k || !H || !session_id || !out || out_len > 32) return -1;
     unsigned char digest[32];
     br_sha256_context ctx;
     br_sha256_init(&ctx);
     sha256_update_mpint(&ctx, k, klen);
     br_sha256_update(&ctx, H, 32);
     br_sha256_update(&ctx, &letter, 1);
-    br_sha256_update(&ctx, H, 32);
+    br_sha256_update(&ctx, session_id, 32);
     br_sha256_out(&ctx, digest);
     memcpy(out, digest, out_len);
     sftp_wipe(digest, sizeof(digest));
@@ -852,7 +853,7 @@ static int ssh_recv_pkt(sftp_session_t *s, const unsigned char **payload,
 }
 
 static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
-                     char *err, size_t err_sz);
+                     size_t server_kexinit_len, char *err, size_t err_sz);
 
 static int ssh_handle_transport_msg(sftp_session_t *s, const unsigned char *p,
                                     size_t len, char *err, size_t err_sz) {
@@ -895,7 +896,7 @@ static int ssh_recv_app_pkt(sftp_session_t *s, const unsigned char **payload,
         if (rc < 0) return -1;
         if (rc == 3) {
             if (kex_init_allowed) return 0;
-            if (ssh_rekey(s, *payload, err, err_sz) < 0) return -1;
+            if (ssh_rekey(s, *payload, *payload_len, err, err_sz) < 0) return -1;
             continue;
         }
         if (rc == 0) return 0;
@@ -907,7 +908,7 @@ static int ssh_recv_app_pkt(sftp_session_t *s, const unsigned char **payload,
 /* ---- Handshake, auth, channel setup -------------------------------------- */
 
 static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
-                     char *err, size_t err_sz);
+                     size_t server_kexinit_len, char *err, size_t err_sz);
 
 static int ssh_kex(sftp_session_t *s, const char *server_banner,
                    const char *expect_fp, char *err, size_t err_sz) {
@@ -1120,12 +1121,12 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
     unsigned char iv_c2s[16], iv_s2c[16], key_c2s[32], key_s2c[32], mkey_c2s[32], mkey_s2c[32];
     size_t kc_len = cipher_key_len(enc_c2s);
     size_t ks_len = cipher_key_len(enc_s2c);
-    if (sftp_derive_hash(k, 32, H, 'A', iv_c2s, 16) < 0 ||
-        sftp_derive_hash(k, 32, H, 'B', iv_s2c, 16) < 0 ||
-        sftp_derive_hash(k, 32, H, 'C', key_c2s, kc_len) < 0 ||
-        sftp_derive_hash(k, 32, H, 'D', key_s2c, ks_len) < 0 ||
-        sftp_derive_hash(k, 32, H, 'E', mkey_c2s, 32) < 0 ||
-        sftp_derive_hash(k, 32, H, 'F', mkey_s2c, 32) < 0) {
+    if (sftp_derive_hash(k, 32, H, s->session_id, 'A', iv_c2s, 16) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'B', iv_s2c, 16) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'C', key_c2s, kc_len) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'D', key_s2c, ks_len) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'E', mkey_c2s, 32) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'F', mkey_s2c, 32) < 0) {
         sftp_wipe(k, sizeof(k));
         set_err(err, err_sz, "SSH key derivation failed");
         return -1;
@@ -1156,7 +1157,7 @@ static int ssh_kex(sftp_session_t *s, const char *server_banner,
 /* Rekey: exchange KEXINIT + ECDH + NEWKEYS to derive fresh keys.
  * session_id is already set from the initial KEX and is reused. */
 static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
-                     char *err, size_t err_sz) {
+                     size_t server_kexinit_len, char *err, size_t err_sz) {
     /* Send our KEXINIT. */
     unsigned char ic[512];
     sftp_w_t w;
@@ -1188,7 +1189,7 @@ static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
     size_t plen;
     if (server_kexinit) {
         p = server_kexinit;
-        plen = 4096;
+        plen = server_kexinit_len;
     } else {
         if (ssh_recv_app_pkt(s, &p, &plen, err, err_sz, 1) < 0) return -1;
     }
@@ -1329,12 +1330,12 @@ static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
     unsigned char iv_c2s[16], iv_s2c[16], key_c2s[32], key_s2c[32], mkey_c2s[32], mkey_s2c[32];
     size_t kc_len = cipher_key_len(enc_c2s);
     size_t ks_len = cipher_key_len(enc_s2c);
-    if (sftp_derive_hash(k, 32, H, 'A', iv_c2s, 16) < 0 ||
-        sftp_derive_hash(k, 32, H, 'B', iv_s2c, 16) < 0 ||
-        sftp_derive_hash(k, 32, H, 'C', key_c2s, kc_len) < 0 ||
-        sftp_derive_hash(k, 32, H, 'D', key_s2c, ks_len) < 0 ||
-        sftp_derive_hash(k, 32, H, 'E', mkey_c2s, 32) < 0 ||
-        sftp_derive_hash(k, 32, H, 'F', mkey_s2c, 32) < 0) {
+    if (sftp_derive_hash(k, 32, H, s->session_id, 'A', iv_c2s, 16) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'B', iv_s2c, 16) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'C', key_c2s, kc_len) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'D', key_s2c, ks_len) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'E', mkey_c2s, 32) < 0 ||
+        sftp_derive_hash(k, 32, H, s->session_id, 'F', mkey_s2c, 32) < 0) {
         sftp_wipe(k, sizeof(k));
         set_err(err, err_sz, "SSH key derivation failed");
         return -1;

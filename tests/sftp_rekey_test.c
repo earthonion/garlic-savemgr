@@ -54,13 +54,13 @@ typedef struct {
 } mock_t;
 
 static void derive_vectors(const unsigned char k[32], const unsigned char H[32],
-                           round_keys_t *rk) {
-    assert(sftp_derive_hash(k, 32, H, 'A', rk->A, 16) == 0);
-    assert(sftp_derive_hash(k, 32, H, 'B', rk->B, 16) == 0);
-    assert(sftp_derive_hash(k, 32, H, 'C', rk->C, 32) == 0);
-    assert(sftp_derive_hash(k, 32, H, 'D', rk->D, 32) == 0);
-    assert(sftp_derive_hash(k, 32, H, 'E', rk->E, 32) == 0);
-    assert(sftp_derive_hash(k, 32, H, 'F', rk->F, 32) == 0);
+                           const unsigned char session_id[32], round_keys_t *rk) {
+    assert(sftp_derive_hash(k, 32, H, session_id, 'A', rk->A, 16) == 0);
+    assert(sftp_derive_hash(k, 32, H, session_id, 'B', rk->B, 16) == 0);
+    assert(sftp_derive_hash(k, 32, H, session_id, 'C', rk->C, 32) == 0);
+    assert(sftp_derive_hash(k, 32, H, session_id, 'D', rk->D, 32) == 0);
+    assert(sftp_derive_hash(k, 32, H, session_id, 'E', rk->E, 32) == 0);
+    assert(sftp_derive_hash(k, 32, H, session_id, 'F', rk->F, 32) == 0);
 }
 
 /* Server send side mirrors the client's s2c state (D/B/F) and vice versa. */
@@ -228,7 +228,7 @@ static void *server_thread(void *arg) {
 
         /* 9. Derive fresh vectors and publish them before NEWKEYS goes on
          *    the wire, so the client can compare against them. */
-        derive_vectors(k, H, &m->rounds[round]);
+        derive_vectors(k, H, s->session_id, &m->rounds[round]);
         pthread_mutex_lock(&m->lock);
         pthread_mutex_unlock(&m->lock); /* publish; readers take the lock */
 
@@ -288,7 +288,7 @@ int main(void) {
                        m.host_blob, m.host_blob_len,
                        qc0, 32, qs0, 32, K0, 32);
     round_keys_t init_keys;
-    derive_vectors(K0, H0, &init_keys);
+    derive_vectors(K0, H0, H0, &init_keys);
 
     /* Client session as if the initial KEX had completed. */
     int sv[2];
@@ -314,6 +314,7 @@ int main(void) {
     m.srv.etm_c2s = m.srv.etm_s2c = 1;
     m.srv.seq_c2s = m.srv.seq_s2c = 0;
     apply_server_keys(&m.srv, &init_keys);
+    memcpy(m.srv.session_id, H0, 32);
     snprintf(m.srv.server_banner, sizeof(m.srv.server_banner), "%s", MOCK_BANNER);
     for (int i = 0; i < 16; i++) m.srv_cookie[i] = (unsigned char)(0xC0 + i);
 
@@ -324,7 +325,7 @@ int main(void) {
     memcpy(prev_c2s, init_keys.A, 16);
     memcpy(prev_s2c, init_keys.B, 16);
     for (int round = 0; round < MOCK_ROUNDS; round++) {
-        if (ssh_rekey(&cli, NULL, err, sizeof(err)) != 0) {
+        if (ssh_rekey(&cli, NULL, 0, err, sizeof(err)) != 0) {
             fprintf(stderr, "sftp_rekey_test: rekey round %d failed: %s\n",
                     round, err);
             return 1;

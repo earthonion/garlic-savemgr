@@ -169,16 +169,22 @@ static void test_exchange_hash(void) {
 static void test_derive_hash(void) {
     unsigned char H[32], k[2] = { 0x7F, 0x01 }, out[33], exp[32];
     for (int i = 0; i < 32; i++) H[i] = (unsigned char)(i + 1);
-    assert(sftp_derive_hash(k, 2, H, 'A', out, 16) == 0);
+    /* Initial KEX: session_id == H. */
+    assert(sftp_derive_hash(k, 2, H, H, 'A', out, 16) == 0);
     unhex("1f17d51e317f9d34448001a167fa80b267bf999060fcfba195f77e34b1ee4a1d", exp, 32);
     assert(!memcmp(out, exp, 16));
     /* Full 32-byte output matches the whole digest. */
-    assert(sftp_derive_hash(k, 2, H, 'A', out, 32) == 0);
+    assert(sftp_derive_hash(k, 2, H, H, 'A', out, 32) == 0);
     assert(!memcmp(out, exp, 32));
     /* Output larger than the digest is rejected. */
-    assert(sftp_derive_hash(k, 2, H, 'A', out, 33) == -1);
+    assert(sftp_derive_hash(k, 2, H, H, 'A', out, 33) == -1);
     /* Different letters derive different keys. */
-    assert(sftp_derive_hash(k, 2, H, 'B', out, 32) == 0);
+    assert(sftp_derive_hash(k, 2, H, H, 'B', out, 32) == 0);
+    assert(memcmp(out, exp, 32) != 0);
+    /* Rekey: a different session_id must change the derived key. */
+    unsigned char sid[32];
+    for (int i = 0; i < 32; i++) sid[i] = (unsigned char)(0x40 + i);
+    assert(sftp_derive_hash(k, 2, H, sid, 'A', out, 32) == 0);
     assert(memcmp(out, exp, 32) != 0);
 }
 

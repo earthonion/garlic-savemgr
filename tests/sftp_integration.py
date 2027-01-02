@@ -54,25 +54,43 @@ int gdrive_host_tcp_connect(const char *host, int port, char *err, size_t err_sz
 
 int main(int argc, char **argv) {
     if (argc < 5) {
-        fprintf(stderr, "usage: %s host port user expect_fp\n", argv[0]);
+        fprintf(stderr, "usage: %s host port user expect_fp [pass [upload_path]]\n", argv[0]);
         return 2;
     }
     sftp_config_t cfg = {0};
     snprintf(cfg.host, sizeof(cfg.host), "%s", argv[1]);
     cfg.port = atoi(argv[2]);
     snprintf(cfg.user, sizeof(cfg.user), "%s", argv[3]);
-    snprintf(cfg.pass, sizeof(cfg.pass), "wrong-test-password");
+    snprintf(cfg.pass, sizeof(cfg.pass), "%s", argc > 5 ? argv[5] : "wrong-test-password");
     char err[512] = {0};
     sftp_session_t *s = sftp_open(&cfg, argv[4], err, sizeof(err));
-    if (s) {
-        char fp[128] = {0};
-        sftp_fingerprint(s, fp, sizeof(fp));
-        printf("OPEN_OK %s\n", fp);
-        sftp_close(s);
-        return 0;
+    if (!s) {
+        printf("OPEN_ERR %s\n", err);
+        return 1;
     }
-    printf("OPEN_ERR %s\n", err);
-    return 1;
+    char fp[128] = {0};
+    sftp_fingerprint(s, fp, sizeof(fp));
+    if (argc > 6) {
+        /* Upload mode: deterministic 1 MiB payload, verified host-side. */
+        size_t n = 1u << 20;
+        unsigned char *buf = malloc(n);
+        if (!buf) {
+            printf("PUT_ERR alloc failed\n");
+            sftp_close(s);
+            return 1;
+        }
+        for (size_t i = 0; i < n; i++)
+            buf[i] = (unsigned char)((i * 31u + (i >> 8)) & 0xffu);
+        int rc = sftp_put(s, argv[6], (const char *)buf, n, err, sizeof(err));
+        if (rc == 0) printf("PUT_OK %s %zu\n", fp, n);
+        else printf("PUT_ERR %s\n", err);
+        free(buf);
+        sftp_close(s);
+        return rc;
+    }
+    printf("OPEN_OK %s\n", fp);
+    sftp_close(s);
+    return 0;
 }
 """
 
@@ -133,8 +151,10 @@ def run_case(harness, tmpdir, name, key_type, key_bits, hk_alg, cipher, mac, exp
     with open(cfg_path, "w") as f:
         f.write(cfg)
 
+    sshd_bin = shutil.which("sshd")
+    assert sshd_bin, "sshd not available"
     sshd = subprocess.Popen(
-        [shutil.which("sshd"), "-D", "-e", "-f", cfg_path],
+        [sshd_bin, "-D", "-e", "-f", cfg_path],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -201,8 +221,10 @@ def run_multi_hostkey_case(harness, tmpdir):
     with open(cfg_path, "w") as f:
         f.write(cfg)
 
+    sshd_bin = shutil.which("sshd")
+    assert sshd_bin, "sshd not available"
     sshd = subprocess.Popen(
-        [shutil.which("sshd"), "-D", "-e", "-f", cfg_path],
+        [sshd_bin, "-D", "-e", "-f", cfg_path],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -225,6 +247,56 @@ def run_multi_hostkey_case(harness, tmpdir):
             sshd.wait(timeout=3)
         except subprocess.TimeoutExpired:
             sshd.kill()
+
+
+def run_rekey_case(harness):
+    """Forced-rekey interop against the long-running rekey sshd
+    (127.0.0.1:2222, RekeyLimit 16K): upload a deterministic 1 MiB file to
+    /share/rekey.bin and verify it byte-for-byte through its host-side
+    mirror /tmp/rekey-share/rekey.bin. The 16 KiB rekey limit means the
+    server initiates ~64 rekeys during the transfer; the client must handle
+    every server KEXINIT mid-stream. Skipped when the sshd is not running."""
+    port = 2222
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            pass
+    except OSError:
+        print("skip forced_rekey: no sshd on 127.0.0.1:2222")
+        return
+    remote = "/share/rekey.bin"
+    local = os.path.join(tempfile.gettempdir(), "rekey-share", "rekey.bin")
+    # Remove any stale mirror from a previous run so a failed upload cannot
+    # be mistaken for a successful read-back.
+    try:
+        os.unlink(local)
+    except FileNotFoundError:
+        pass
+    res = subprocess.run(
+        [harness, "127.0.0.1", str(port), "rekey", "", "rekey-test-only", remote],
+        capture_output=True, text=True, timeout=120,
+    )
+    out = res.stdout.strip()
+    if not out.startswith("PUT_OK "):
+        raise AssertionError(f"forced_rekey: upload failed: {out!r} / {res.stderr!r}")
+    fp = out.split()[1]
+    payload = bytes(((i * 31 + (i >> 8)) & 0xFF) for i in range(1 << 20))
+    data = None
+    end = time.time() + 10
+    while time.time() < end:
+        try:
+            with open(local, "rb") as f:
+                data = f.read()
+            break
+        except OSError:
+            time.sleep(0.1)
+    if data is None:
+        raise AssertionError(f"forced_rekey: {local} never appeared")
+    if len(data) != len(payload):
+        raise AssertionError(f"forced_rekey: size {len(data)} != {len(payload)}")
+    if data != payload:
+        raise AssertionError("forced_rekey: uploaded file differs from payload")
+    print(f"ok  forced_rekey: 1 MiB uploaded via {fp} "
+          f"(RekeyLimit 16K), byte-identical read-back")
 
 
 def main():
@@ -258,6 +330,7 @@ def main():
         run_case(harness, tmpdir, "bad_fp", "ecdsa", 256,
                  "ecdsa-sha2-nistp256", "aes256-ctr", "hmac-sha2-256-etm@openssh.com",
                  expect_fp="SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+        run_rekey_case(harness)
     print("sftp_integration (sshd): all checks passed")
     return 0
 

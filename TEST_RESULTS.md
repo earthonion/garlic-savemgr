@@ -144,3 +144,49 @@ Notes:
   equivalent; refactoring was not done.
 - Item 7: the sshd loopback still does **not** force a mid-session rekey
   (`RekeyLimit`); rekey coverage is the C unit test above.
+
+---
+
+## 2027-01-02 (later) — Forced-Rekey Integration Test Added; Two More Rekey Bugs Found & Fixed
+
+### New test: forced mid-session rekey against real OpenSSH `sshd` (PLAN item 7)
+- `tests/sftp_integration.py` now logs in to the long-running `sshd` on
+  `127.0.0.1:2222` (`rekey` / `rekey-test-only`, `RekeyLimit 16K`), uploads a
+  deterministic 1 MiB payload to `/share/rekey.bin`, and compares the file
+  byte-for-byte via its host-side mirror `/tmp/rekey-share/rekey.bin`
+  (stale mirror removed before upload). The 16 KiB rekey limit forces the
+  server to initiate ~64 rekeys during the transfer.
+- The test is skipped if nothing is listening on port 2222; no download
+  function was added to `sftp.c`.
+- Result: **passed** —
+  `ok  forced_rekey: 1 MiB uploaded via SHA256:1iKfrK+adnzLH7Y+W7Nrhkz4mE5LYmTAQopiqwNIPY0 (RekeyLimit 16K), byte-identical read-back`
+- Full `python3 tests/sftp_integration.py` run (ASan/UBSan harness): **all 6
+  checks passed** — `ecdsa_etm`, `rsa256_std`, `rsa512_etm`,
+  `multi_client_order`, `bad_fp`, `forced_rekey`.
+
+### Bugs found by the new test (both fixed)
+1. **Server KEXINIT length hardcoded to 4096 on mid-session rekey**: the
+   provided-KEXINIT branch in `ssh_rekey()` set `plen = 4096` instead of the
+   actual payload length, corrupting the exchange hash and failing with
+   `ECDSA host-key signature verification failed`. Fixed by passing the real
+   payload length from `ssh_recv_app_pkt()` into `ssh_rekey()`.
+2. **Key derivation used `H` instead of `session_id`**: `sftp_derive_hash()`
+   hashed `K || H || letter || H`, which is only correct on the initial KEX
+   (`H == session_id`). RFC 4253 §7.2 requires the original session identifier,
+   so post-NEWKEYS traffic failed MAC verification (`SSH MAC verification
+   failed`). `sftp_derive_hash()` now takes both `H` and `session_id`; the
+   initial `ssh_kex()`, rekey path, `tests/sftp_test.c` vectors, and the
+   `tests/sftp_rekey_test.c` mock server were updated accordingly.
+
+### Regression run after the fixes
+| Test | Status |
+|------|--------|
+| `tests/sftp_test.c` (`-Wall -Wextra`, plain) | passed |
+| `tests/sftp_rekey_test.c` (`-Wall -Wextra`, plain) | passed |
+| `tests/sftp_integration.py` (OpenSSH 10.6p2 sshd, ASan/UBSan, 6 checks incl. `forced_rekey`) | passed |
+
+### PLAN status
+- Item 7 is now **complete**: real `sshd` forced-rekey interop verified
+  end-to-end in addition to the unit test.
+- Item 3 deviation remains as noted above (`ssh_kex()` derives inline rather
+  than calling `ssh_rekey()`; functionally equivalent).
