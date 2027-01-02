@@ -42,3 +42,60 @@
 
 ### Android Tests
 - **Not run** — out of scope for Phase 1.
+
+---
+
+## 2027-01-02 — Full Re-run After SFTP Rekey Support (feat/sftp-backup-target)
+
+All host tests re-run from a clean state after the rekey commit (`fedd402 Add rekey support to sftp.c`).
+
+### C Unit Tests (All Passed)
+| Test | Status |
+|------|--------|
+| `tests/backup_retention_test.c` | passed |
+| `tests/file_copy_test.c` | passed |
+| `tests/json_escape_test.c` | passed |
+| `tests/json_file_list_test.c` | passed |
+| `tests/url_query_test.c` | passed |
+| `tests/chives_zip_test.c` (+ `src/CMP/metadata_layout.c`) | passed |
+| `tests/second_layer_test.c` | passed |
+| `tests/garlicsaves_test.c` (`-DGS_FOLDER=/tmp/gs_test`) | passed |
+| `tests/sftp_test.c` (`-Wall -Wextra`, BearSSL) | passed |
+| `tests/sftp_test.c` (ASan/UBSan) | passed |
+
+Notes:
+- `tests/chives_zip_test.c` now also links `src/CMP/metadata_layout.c` (the AGENTS.md
+  command line is stale — it omits that file and fails to link with
+  `undefined reference to garlic_legacy_autosize`).
+- `tests/garlicsaves_test.c` requires `GS_FOLDER` to exist (`mkdir -p /tmp/gs_test`);
+  without it the fixture `fopen` fails and the test aborts.
+
+### Python Tests (All Passed)
+| Test | Status |
+|------|--------|
+| `tests/mounted_zip.py` | passed |
+| `tests/stale_mount.py` | passed |
+| `tests/decrypted_export.py` | passed |
+| `tests/sftp_integration.py` (OpenSSH 10.6p2 `sshd`: ECDSA+EtM, RSA-SHA2-256+HMAC, RSA-SHA2-512+EtM, RFC 4253 §7.1 client preference order, bad-fingerprint rejection) | passed |
+
+`tests/plugin_parity.py` not run — requires an external Save Garage checkout path argument.
+
+### i18n Syntax Check
+- `node --check src/i18n/*.js`: all 15 locale files valid.
+
+### UI Tests (Playwright)
+- **53/53 passed (19.4s)** — includes the SFTP settings/fingerprint/host-key-reset,
+  merged FTP/SFTP card, and progress-label tests.
+
+### Not Run
+- PS5 payload ELF cross-compile (`prospero-clang`) — SDK not available on this host.
+- Android Gradle build/tests — out of scope.
+
+### Gap: rekey has no dedicated test
+- PLAN items 5 and 7 call for a rekey unit test and a forced-rekey integration check,
+  but `tests/sftp_test.c` and `tests/sftp_integration.py` contain **no rekey/KEXINIT
+  test** (verified by grep). The `ssh_rekey()` path is therefore exercised only
+  incidentally, if at all — a real `sshd` rekey fires only after ~1 GiB or a time
+  limit, neither of which the loopback tests trigger.
+- The rekey implementation compiles clean (`-Wall -Wextra`) and all existing SFTP
+  tests pass with it in place, but rekey correctness is **not yet verified by tests**.
