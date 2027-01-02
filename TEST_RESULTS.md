@@ -99,3 +99,48 @@ Notes:
   limit, neither of which the loopback tests trigger.
 - The rekey implementation compiles clean (`-Wall -Wextra`) and all existing SFTP
   tests pass with it in place, but rekey correctness is **not yet verified by tests**.
+
+---
+
+## 2027-01-02 (later) — Rekey Unit Test Added; Two ssh_rekey() Bugs Found & Fixed
+
+### New test: `tests/sftp_rekey_test.c` (PLAN item 5)
+- Includes `sftp.c` directly to reach the static `ssh_rekey()`, and drives it
+  **twice** against an in-process mock SSH server over a socketpair (fixed
+  ecdsa-sha2-nistp256 host key, real ECDSA signatures over each exchange hash,
+  fresh ephemeral X25519 keys per round).
+- Verifies: both rounds complete without error; fresh A–F vectors derived each
+  round and all differ between rounds; the client applies exactly the vectors
+  the server derived (round-2 traffic is MAC-verified under the new keys);
+  `session_id` from the initial KEX is preserved (reused, not replaced).
+- Result: **passed** (plain, ASan/UBSan, and 5 consecutive runs — keys are
+  randomised per run).
+- Run with:
+  `cc -D_DEFAULT_SOURCE -std=gnu11 -Wall -Wextra -Isrc -Isrc/CMP -Ithird_party/bearssl/inc tests/sftp_rekey_test.c build/libbearssl.a -lpthread -o /tmp/sftp_rekey && /tmp/sftp_rekey`
+
+### Bugs found by the new test (both in `ssh_rekey()`, both fixed)
+1. **I_C length wrong**: the exchange hash used `w.len` after `w` had been
+   re-initialised for the ECDH_INIT packet, hashing the client KEXINIT as 37
+   bytes instead of its real length. Fixed by capturing `ic_len` before reuse.
+2. **I_S length wrong**: `plen` was overwritten by the ECDH_REPLY read before
+   the exchange hash, hashing the server KEXINIT with the reply's length.
+   Fixed by capturing `is_len` after the copy into `is_buf`.
+- Both mirror the correct `ic_len`/`is_len` captures already present in
+  `ssh_kex()`. Before the fix the test failed with
+  "ECDSA host-key signature verification failed"; after, it passes.
+- Implication: the rekey path shipped in `fedd402` would have failed against
+  any real server — it had never been exercised end-to-end.
+
+### Regression run after the sftp.c fix
+| Test | Status |
+|------|--------|
+| `tests/sftp_test.c` (plain + ASan/UBSan) | passed |
+| `tests/sftp_rekey_test.c` (plain + ASan/UBSan + 5x repeat) | passed |
+| `tests/sftp_integration.py` (OpenSSH 10.6p2 sshd, 5 checks) | passed |
+
+### Still open (PLAN items 3 and 7 wording)
+- Item 3: `ssh_kex()` does not literally call `ssh_rekey()`; it performs the
+  initial exchange and derives A–F inline (sets `session_id = H`). Functionally
+  equivalent; refactoring was not done.
+- Item 7: the sshd loopback still does **not** force a mid-session rekey
+  (`RekeyLimit`); rekey coverage is the C unit test above.

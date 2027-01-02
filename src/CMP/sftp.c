@@ -1179,6 +1179,7 @@ static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
         set_err(err, err_sz, "Failed to encode KEXINIT");
         return -1;
     }
+    size_t ic_len = w.len; /* w is reused for ECDH_INIT below */
     if (ssh_send_pkt(s, ic, w.len, err, err_sz) < 0) return -1;
 
     /* Read server KEXINIT (if not already provided by the caller). */
@@ -1200,6 +1201,7 @@ static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
         return -1;
     }
     memcpy(is_buf, p, plen);
+    size_t is_len = plen; /* p/plen are reused for ECDH_REPLY below */
 
     /* Parse server algorithms. */
     sftp_r_t r = { is_buf + 17, plen - 17, 0 };
@@ -1281,7 +1283,7 @@ static int ssh_rekey(sftp_session_t *s, const unsigned char *server_kexinit,
 
     unsigned char H[32];
     sftp_exchange_hash(H, SSH_CLIENT_BANNER, s->server_banner,
-                       ic, w.len, is_buf, plen,
+                       ic, ic_len, is_buf, is_len,
                        k_s, k_s_len, q_c, 32, q_s, q_s_len,
                        k, 32);
 
